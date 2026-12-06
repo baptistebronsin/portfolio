@@ -1,0 +1,113 @@
+---
+// Layout of a single project or article: header, MDX body and an "on this page" aside.
+import type { MarkdownHeading } from "astro";
+import { localePath, ui, type Locale } from "@/i18n";
+import type { HeadingNode } from "@/utils";
+import config from "../../../../portfolio.config";
+import LangNotice from "./LangNotice.astro";
+
+type Props = {
+  locale: Locale;
+  lang: Locale;
+  section: "projects" | "articles" | "open-source" | "talks";
+  permalink: string;
+  title: string;
+  description: string;
+  logo?: string;
+  meta?: string; // e.g. "repo #ref" or "event · city"
+  publishedAt?: Date;
+  people?: string[];
+  headings: MarkdownHeading[];
+  links?: { label: string; href: string }[];
+  tags?: string[];
+};
+
+const { locale, lang, section, permalink, title, description, logo, meta, publishedAt, people = [], headings, links = [], tags = [] } = Astro.props as Props;
+const t = ui[locale];
+
+const toc: HeadingNode[] = [];
+for (const { depth, slug, text } of headings) {
+  if (depth === 2) toc.push({ depth, slug, text, children: [] });
+  else if (depth === 3) toc.at(-1)?.children.push({ depth, slug, text, children: [] });
+}
+---
+
+<div class="flex flex-col gap-4">
+  <div class="border-b py-10 md:py-14">
+    <a href={localePath(locale, `/${section}`)} class="font-mono text-sm text-link hover:underline">$ {t.back}</a>
+    {lang !== locale && <div class="mt-6"><LangNotice locale={locale} lang={lang} banner /></div>}
+    <p class="mt-6 font-mono text-[13px] text-muted-foreground md:text-sm">$ cat {section}/{permalink}.mdx</p>
+    <div class="mt-2 flex items-center gap-4">
+      {logo && <img src={logo} alt="" class="size-12 rounded-lg object-cover" />}
+      <h1 lang={lang} class="font-mono text-3xl font-bold text-pretty text-strong md:text-4xl">{title}</h1>
+    </div>
+    <p lang={lang} class="mt-4 max-w-4xl text-lg text-pretty text-soft">{description}</p>
+    {meta && <p class="mt-4 font-mono text-[13px] text-link">{meta}</p>}
+    {publishedAt && (
+      <p class="mt-4 font-mono text-[13px] text-muted-foreground">
+        {t.publishedAt} <time datetime={publishedAt.toISOString()}>{publishedAt.toLocaleDateString(locale, { dateStyle: "long" })}</time>
+      </p>
+    )}
+    {people.length > 0 && (
+      <div class="mt-6 flex flex-wrap items-center gap-5">
+        {people.map((key) => {
+          const person = config.authors[key];
+          return (
+            <a href={person.href} rel="noopener noreferrer" target="_blank" class="group flex items-center gap-2">
+              <img width="32" height="32" alt="" src={person.avatar} class="size-8 rounded-full object-cover" />
+              <span>
+                <span class="block text-sm font-medium text-strong group-hover:underline">{person.name}</span>
+                <span class="block font-mono text-xs text-muted-foreground">@{key}</span>
+              </span>
+            </a>
+          );
+        })}
+      </div>
+    )}
+  </div>
+
+  <div class="flex w-full justify-between gap-10 pb-16">
+    <div class="w-full max-w-4xl min-w-0">
+      <div class="prose" lang={lang}><slot /></div>
+    </div>
+    <aside class="hidden w-64 shrink-0 xl:block">
+      <div class="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto p-4 text-sm">
+        {toc.length > 0 && (
+          <>
+            <p class="font-mono text-xs text-muted-foreground"># {t.onThisPage}</p>
+            <ul class="mt-2 ms-1 border-s ps-4">
+              {toc.map((h) => (
+                <li>
+                  <a href={`#${h.slug}`} class="block py-1 text-muted-foreground hover:text-link">{h.text}</a>
+                  <ul class="ms-3">
+                    {h.children.map((c) => (
+                      <li><a href={`#${c.slug}`} class="block truncate py-1 text-muted-foreground hover:text-link">{c.text}</a></li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {links.length > 0 && (
+          <>
+            <p class="mt-8 font-mono text-xs text-muted-foreground"># {t.links}</p>
+            <ul class="mt-2 font-mono">
+              {links.map((link) => (
+                <li><a href={link.href} rel="noopener noreferrer" target="_blank" class="block py-1 text-link hover:underline">{link.label} ↗</a></li>
+              ))}
+            </ul>
+          </>
+        )}
+        {tags.length > 0 && (
+          <>
+            <p class="mt-8 font-mono text-xs text-muted-foreground"># {t.tags}</p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {tags.map((tag) => <span class="rounded border px-2 py-0.5 font-mono text-xs">{tag}</span>)}
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  </div>
+</div>

@@ -1,0 +1,23 @@
+---
+import { ui } from "@/i18n";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="404 · Baptiste Bronsin">
+  <main class="mx-auto flex w-full max-w-[1120px] flex-1 flex-col justify-center gap-4 px-5 py-24 md:px-8">
+    <p class="font-mono text-sm text-muted-foreground">$ cd <span id="nf-path"></span></p>
+    <h1 class="font-mono text-2xl font-bold text-strong md:text-3xl">404: No such file or directory</h1>
+    <p id="nf-text" class="text-soft">{ui.en.notFound}</p>
+    <a id="nf-link" href="/" class="mt-4 inline-flex min-h-12 w-fit items-center rounded-md bg-primary px-6 font-mono text-sm font-bold text-primary-foreground">$ {ui.en.goHome}</a>
+  </main>
+  <!-- A single static 404 serves every locale: switch to French under /fr. -->
+  <script is:inline define:vars={{ fr: ui.fr.notFound }}>
+    const path = location.pathname;
+    document.getElementById("nf-path").textContent = path;
+    if (path.startsWith("/fr")) {
+      document.documentElement.lang = "fr";
+      document.getElementById("nf-text").textContent = fr;
+      document.getElementById("nf-link").href = "/fr";
+    }
+  </script>
+</BaseLayout>

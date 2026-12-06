@@ -1,0 +1,68 @@
+---
+// Detail page of any entry: /projects/…, /articles/…, /open-source/…, /talks/…
+import EntryPage from "@/components/elements/EntryPage.astro";
+import Tech from "@/components/elements/Tech.astro";
+import { getPublished, type Entry, type Name } from "@/content";
+import { langPaths, toLocale } from "@/i18n";
+import ContentLayout from "@/layouts/ContentLayout.astro";
+import CodeGroupWrapper from "@/plugins/code-group/CodeGroupWrapper.astro";
+import ReadMoreWrapper from "@/plugins/read-more/ReadMoreWrapper.astro";
+import { render } from "astro:content";
+
+type Section = "projects" | "articles" | "open-source" | "talks";
+
+export async function getStaticPaths() {
+  // Kept inside: Astro runs getStaticPaths apart from the rest of the frontmatter.
+  const sections: Record<Section, Name> = { projects: "project", articles: "article", "open-source": "openSource", talks: "talk" };
+  const paths = await Promise.all(langPaths().flatMap(({ params }) =>
+    (Object.entries(sections) as [Section, Name][]).map(async ([section, name]) =>
+      (await getPublished(name, toLocale(params.lang))).map((element) => ({
+        params: { lang: params.lang, section, slug: element.data.permalink },
+        props: { element },
+      })),
+    ),
+  ));
+  return paths.flat();
+}
+
+const locale = toLocale(Astro.params.lang);
+const section = Astro.params.section as Section;
+const { element } = Astro.props as { element: Entry<Name> };
+const { Content, headings } = await render(element);
+
+// What differs between collections, normalised for EntryPage.
+const e = element as any;
+const d = e.data;
+const links = Object.entries({ ...(e.collection === "openSource" && { [d.ref]: d.href }), ...d.links })
+  .filter(([, href]) => href)
+  .map(([label, href]) => ({ label, href: href as string }));
+const meta =
+  e.collection === "openSource" ? `${d.repo} ${d.ref}` :
+  e.collection === "talk" ? [d.event, d.location].filter(Boolean).join(" · ") : undefined;
+const image = d.logo ?? d.thumbnail;
+---
+
+<ContentLayout
+  title={d.title}
+  description={d.description}
+  thumbnail={image ? { image, alt: d.title, width: d.logo ? 64 : 1200, height: d.logo ? 64 : 630 } : undefined}
+  locale={locale}
+>
+  <EntryPage
+    locale={locale}
+    lang={element.lang}
+    section={section}
+    permalink={d.permalink}
+    title={d.title}
+    description={d.description}
+    logo={d.logo}
+    meta={meta}
+    publishedAt={d.publishedAt}
+    people={d.contributors ?? d.authors}
+    headings={headings}
+    links={links}
+    tags={d.tags}
+  >
+    <Content components={{ CodeGroupWrapper, ReadMoreWrapper, Tech }} />
+  </EntryPage>
+</ContentLayout>

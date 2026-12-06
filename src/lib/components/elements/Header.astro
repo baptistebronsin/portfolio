@@ -1,0 +1,73 @@
+---
+import { getPublished } from "@/content";
+import { localePath, switchLocale, ui, type Locale } from "@/i18n";
+
+const { locale } = Astro.props as { locale: Locale };
+const t = ui[locale];
+const nav = [
+  { label: "./projects", href: localePath(locale, "/projects") },
+  { label: "./articles", href: localePath(locale, "/articles") },
+  { label: "./open-source", href: localePath(locale, "/open-source"), show: (await getPublished("openSource", locale)).length > 0 },
+  { label: "./talks", href: localePath(locale, "/talks"), show: (await getPublished("talk", locale)).length > 0 },
+].filter((item) => item.show !== false);
+const langs = (["en", "fr"] as const).map((code) => ({
+  code,
+  href: switchLocale(Astro.url.pathname, code),
+  active: code === locale,
+}));
+---
+
+<header class="sticky top-0 z-50 border-b bg-background/90 backdrop-blur-sm">
+  <div class="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-3 md:px-8">
+    <a href={localePath(locale, "/")} class="font-mono text-sm font-bold whitespace-nowrap text-strong md:text-[15px]">
+      baptiste@bronsin<span class="text-link">:~$</span>
+    </a>
+
+    <nav class="order-last -mx-5 flex w-[calc(100%+2.5rem)] gap-2 overflow-x-auto px-5 pb-1 font-mono text-sm md:order-none md:mx-0 md:w-auto md:gap-6 md:p-0">
+      {nav.map((item) => (
+        <a href={item.href} class="inline-flex min-h-10 shrink-0 items-center rounded-md border px-3 text-link hover:underline md:min-h-0 md:border-0 md:px-0">
+          {item.label}
+        </a>
+      ))}
+    </nav>
+
+    <div class="flex items-center gap-2">
+      <div role="group" aria-label={t.langLabel} class="flex overflow-hidden rounded-md border">
+        {langs.map((lang) => (
+          <a
+            href={lang.href}
+            hreflang={lang.code}
+            data-lang-choice={lang.code}
+            aria-current={lang.active ? "true" : undefined}
+            class:list={[
+              "grid min-h-10 min-w-10 place-items-center font-mono text-[13px] font-bold uppercase",
+              lang.active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-strong",
+            ]}
+          >
+            {lang.code}
+          </a>
+        ))}
+      </div>
+      <button
+        type="button"
+        id="theme-toggle"
+        aria-label={t.themeLabel}
+        class="grid size-[42px] cursor-pointer place-items-center rounded-md border text-foreground hover:text-strong"
+      >
+        <svg class="hidden dark:block" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+        <svg class="dark:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<script>
+  document.getElementById("theme-toggle")?.addEventListener("click", () => {
+    const dark = document.documentElement.classList.toggle("dark");
+    localStorage.setItem("theme", dark ? "dark" : "light");
+  });
+  // Remember the language picked with EN/FR: it overrides the browser language next time.
+  for (const link of document.querySelectorAll<HTMLElement>("[data-lang-choice]")) {
+    link.addEventListener("click", () => localStorage.setItem("lang", link.dataset.langChoice!));
+  }
+</script>

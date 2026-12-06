@@ -1,0 +1,7 @@
+.astro
+.github
+helm
+infra
+node_modules
+dist
+README.md

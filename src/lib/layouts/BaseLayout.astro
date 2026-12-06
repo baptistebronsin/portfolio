@@ -1,0 +1,112 @@
+---
+// src/layouts/BaseLayout.astro
+import Footer from "@/components/elements/Footer.astro";
+import Header from "@/components/elements/Header.astro";
+import { switchLocale, ui, type Locale } from "@/i18n";
+import config from "../../../portfolio.config";
+import "../../assets/css/global.css";
+
+const {
+  title = config.meta.title,
+  description = config.meta.description,
+  thumbnail = config.meta.thumbnail,
+  ogType = "website",
+  locale = "en" as Locale
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="UTF-8" />
+    {locale === "en" && (
+      <!-- English pages are the default: send the visitor to French if they chose it
+           (EN/FR buttons, saved as "lang") or, failing that, if their browser prefers it.
+           A /fr URL is always an explicit choice, so French pages never redirect. -->
+      <script is:inline>
+        try {
+          const browser = navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => l === "en" || l === "fr");
+          // The /fr guard matters for the 404 page, built once in English but served under /fr too.
+          if (!/^\/fr(\/|$)/.test(location.pathname) && (localStorage.getItem("lang") ?? browser) === "fr") {
+            location.replace("/fr" + (location.pathname === "/" ? "" : location.pathname) + location.search + location.hash);
+          }
+        } catch {}
+      </script>
+    )}
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>{title}</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta name="generator" content={Astro.generator} />
+    <meta name="description" content={description} />
+    <meta name="image" content={thumbnail.image} />
+
+    <meta property="og:title" content={title} />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:url" content={Astro.url.href} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={thumbnail.image} />
+    <meta property="og:image:alt" content={thumbnail.alt} />
+    <meta property="og:image:width" content={thumbnail.width} />
+    <meta property="og:image:height" content={thumbnail.height} />
+
+    <link rel="alternate" hreflang="en" href={new URL(switchLocale(Astro.url.pathname, "en"), Astro.url)} />
+    <link rel="alternate" hreflang="fr" href={new URL(switchLocale(Astro.url.pathname, "fr"), Astro.url)} />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+
+    <!-- Apply the saved theme (or the system one) before first paint. -->
+    <script is:inline>
+      const saved = localStorage.getItem("theme");
+      const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.classList.toggle("dark", dark);
+    </script>
+  </head>
+  <script>
+    let copyButtonLabel = document.body.dataset.copy!;
+    let codeBlocks = Array.from(document.querySelectorAll(".prose pre"));
+  
+    for (let codeBlock of codeBlocks) {
+      let wrapper = document.createElement("div");
+      wrapper.style.position = "relative";
+  
+      let copyButton = document.createElement("button");
+      copyButton.className = "copy-code";
+      copyButton.innerHTML = copyButtonLabel;
+  
+      codeBlock.setAttribute("tabindex", "0");
+      // The button lives in the wrapper, not the scrolling <pre>, so it stays top-right.
+      wrapper.appendChild(copyButton);
+      // wrap codebock with relative parent element
+      codeBlock.parentNode!.insertBefore(wrapper, codeBlock);
+      wrapper.appendChild(codeBlock);
+  
+      copyButton.addEventListener("click", async () => {
+        await copyCode(codeBlock, copyButton);
+      });
+    }
+  
+    async function copyCode(block: any, button: any) {
+      let code = block.querySelector("code");
+      let text = code.innerText;
+  
+      await navigator.clipboard.writeText(text);
+  
+      // visual feedback that task is completed
+      button.innerText = document.body.dataset.copied!;
+  
+      setTimeout(() => {
+        button.innerText = copyButtonLabel;
+      }, 700);
+    }
+  </script>
+  <body class="relative min-h-screen font-sans" data-copy={ui[locale].copyCode} data-copied={ui[locale].codeCopied}>
+    <div class="min-h-screen flex flex-col">
+      <Header locale={locale} />
+      <slot />
+      <Footer locale={locale} />
+    </div>
+  </body>
+</html>

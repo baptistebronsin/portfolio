@@ -1,0 +1,131 @@
+---
+title: "Postgres Backup"
+description: "A lightweight container that dumps a PostgreSQL database, compresses and encrypts it, sends it to any S3-compatible storage and keeps only the latest backups."
+permalink: "postgres-backup"
+contributors:
+  - baptiste_bronsin
+publishedAt: 2025-07-03
+tags:
+  - postgresql
+  - bash
+  - docker
+  - kubernetes
+  - cronjob
+  - s3
+  - s3cmd
+  - age
+  - github actions
+  - uptime kuma
+links:
+  github: https://github.com/baptistebronsin/postgres-backup
+status: active
+type: personal
+license: "AGPL-3.0"
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+# A backup solution for PostgreSQL
+
+I work on several projects that use PostgreSQL, and I needed a simple way to back up their databases. At first, I connected to each database by hand and ran `pg_dump`. It quickly became tedious and error-prone, especially with several databases on a recurring schedule. Sometimes I even forgot, because I had better things to do on my Sundays ☀️.
+
+Postgres Backup is the answer: a small container that runs once, backs up one database, and exits. Scheduled with a Kubernetes CronJob, it now protects the data of [Plannify](/projects/plannify) every day.
+
+## How a backup runs
+
+Each run goes through the same steps:
+
+1. **Validation**: the required variables are checked before anything else, and the script stops with a clear message if one is missing.
+2. **Dump**: <Tech>pg_dump</Tech> exports the database as SQL, with `INSERT` statements, `DROP … IF EXISTS` before each object and without ownership, so the file can be restored on another server.
+3. **Compression** (optional): `gzip`, `xz` or `zip`.
+4. **Encryption** (optional): the file is encrypted with <Tech>age</Tech> using a public key. Only the holder of the private key can read it.
+5. **Upload**: <Tech>s3cmd</Tech> sends the file to any S3-compatible storage (Cloudflare R2, AWS S3, Garage, MinIO…).
+6. **Retention** (optional): only the latest _N_ backups are kept in the folder, the oldest ones are deleted.
+7. **Cleanup**: the local copy is deleted from the container.
+8. **Status** (optional): a call to a URL, such as an <Tech>Uptime Kuma</Tech> push monitor, signals that the backup succeeded. If the call does not arrive, the monitor raises an alert.
+
+Backups are named after their date, `2026-12-06_03-00-00.sql.gz.age` for example, and can be grouped into folders such as `daily` or `weekly`.
+
+## Configuration
+
+Everything is configured with environment variables.
+
+### Database
+
+| Variable      | Required | Description                        |
+| ------------- | -------- | ---------------------------------- |
+| `DB_HOST`     | yes      | Database host                      |
+| `DB_PORT`     | no       | Database port, `5432` by default   |
+| `DB_USER`     | yes      | Database user                      |
+| `DB_PASSWORD` | yes      | Database password                  |
+| `DB_NAME`     | yes      | Name of the database to back up    |
+
+### Backup
+
+| Variable                   | Required | Description                                                                                  |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `BACKUP_DIR`               | no       | Folder in the bucket, e.g. `daily` (letters, digits, `_`, `-` and `/` only)                  |
+| `BACKUP_MAX_BEFORE_DELETE` | no       | Number of backups to keep in this folder (integer, at least 1). No limit by default          |
+| `BACKUP_COMPRESSION`       | no       | `gzip`, `xz` or `zip`. No compression by default, and any other value stops the backup       |
+| `BACKUP_AGE_RECIPIENT`     | no       | age public key (`age1…`) used to encrypt the backup. No encryption by default                |
+
+### S3 storage
+
+| Variable                 | Required | Description                                |
+| ------------------------ | -------- | ------------------------------------------ |
+| `S3_ENDPOINT`            | yes      | Storage endpoint                           |
+| `S3_ACCESS_TOKEN`        | yes      | Access key                                 |
+| `S3_SECRET_ACCESS_TOKEN` | yes      | Secret key                                 |
+| `S3_BUCKET`              | yes      | Bucket name                                |
+
+### Other
+
+| Variable          | Required | Description                                               |
+| ----------------- | -------- | --------------------------------------------------------- |
+| `STATUS_ENDPOINT` | no       | URL called once the backup has succeeded                  |
+| `TZ`              | no       | Timezone used to date the backups, e.g. `Europe/Paris`    |
+
+## Running it on Kubernetes
+
+The image is published on the GitHub Container Registry. A CronJob runs it on schedule, with the credentials kept in a Secret:
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: ghcr.io/baptistebronsin/postgres-backup:<version>
+              envFrom:
+                - secretRef:
+                    name: postgres-backup
+              env:
+                - name: BACKUP_DIR
+                  value: daily
+                - name: BACKUP_MAX_BEFORE_DELETE
+                  value: "7"
+                - name: BACKUP_COMPRESSION
+                  value: gzip
+                - name: TZ
+                  value: Europe/Paris
+```
+
+To restore an encrypted backup, decrypt it with the private key, then replay it with `psql`:
+
+```bash
+age -d -i key.txt 2026-12-06_03-00-00.sql.gz.age | gunzip | psql -h <host> -U <user> -d <database>
+```
+
+## Image and CI
+
+- **A small, pinned image**: based on <Tech>postgres:18.4-alpine</Tech>, with fixed versions of the tools it needs (s3cmd, age 1.3.1).
+- **Without root**: the container runs as a dedicated, unprivileged user, `backupuser`.
+- **Automated releases**: a <Tech>GitHub Actions</Tech> pipeline builds and publishes the image each time a version tag (`x.y.z`) is pushed.

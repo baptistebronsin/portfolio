@@ -1,0 +1,76 @@
+---
+import ArticleGrid from "@/components/elements/ArticleGrid.astro";
+import ProjectTable from "@/components/elements/ProjectTable.astro";
+import OpenSourceList from "@/components/elements/OpenSourceList.astro";
+import TalkGrid from "@/components/elements/TalkGrid.astro";
+import Section from "@/components/elements/Section.astro";
+import { getPublished } from "@/content";
+import { langPaths, localePath, toLocale, ui } from "@/i18n";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import config from "../../../portfolio.config";
+
+export const getStaticPaths = langPaths;
+
+const locale = toLocale(Astro.params.lang);
+const t = ui[locale];
+const projects = await getPublished("project", locale, { homepage: true });
+const articles = await getPublished("article", locale, { homepage: true });
+const openSource = await getPublished("openSource", locale, { homepage: true });
+const talks = await getPublished("talk", locale, { homepage: true });
+---
+
+<BaseLayout locale={locale}>
+  <main class="mx-auto w-full max-w-[1120px] flex-1 px-5 md:px-8">
+    <section id="top" class="flex flex-col gap-8 py-12 md:flex-row md:items-center md:gap-14 md:py-24">
+      <div class="min-w-0 md:flex-[999_1_540px]">
+        <p class="mb-3 font-mono text-[13px] text-muted-foreground md:mb-4 md:text-sm">$ whoami</p>
+        <h1 class="font-mono text-4xl leading-tight font-bold tracking-tight text-strong md:text-6xl">
+          {config.meta.title}<span class="text-brand">_</span>
+        </h1>
+        <p class="mt-2.5 font-mono text-sm text-link md:mt-3 md:text-base">{t.tagline}</p>
+        <p class="mt-5 max-w-[560px] text-base text-soft md:mt-6 md:text-lg">{t.intro}</p>
+        <div class="mt-7 flex flex-col gap-2.5 md:mt-9 md:flex-row md:gap-3">
+          <a href={localePath(locale, "/projects")} class="inline-flex min-h-12 items-center justify-center rounded-md bg-primary px-6 font-mono text-sm font-bold text-primary-foreground">ls projects/</a>
+          <a href={localePath(locale, "/articles")} class="inline-flex min-h-12 items-center justify-center rounded-md border px-6 font-mono text-sm hover:text-strong">cat articles/*</a>
+          {config.urls.linkedin && <a href={config.urls.linkedin} rel="noopener noreferrer" target="_blank" class="inline-flex min-h-12 items-center justify-center rounded-md border px-6 font-mono text-sm hover:text-strong">open linkedin ↗</a>}
+        </div>
+      </div>
+      <div class="overflow-hidden rounded-xl border bg-card md:flex-[1_1_300px]">
+        <img src="/images/baptiste.jpeg" alt={config.meta.title} width="1200" height="630" class="block h-56 w-full object-cover object-[50%_30%] md:h-60" />
+        <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5 font-mono text-xs leading-[1.8] text-muted-foreground md:px-5 md:py-4 md:text-[13px]">
+          <dt>role:</dt><dd class="text-strong">{t.role}</dd>
+          <dt>company:</dt><dd class="text-strong">Groupe ISIA</dd>
+          <dt>school:</dt><dd class="text-strong">Polytech Montpellier <span class="text-muted-foreground">({t.graduate})</span></dd>
+          <dt>certs:</dt><dd>{config.urls.credly
+            ? <a href={config.urls.credly} rel="noopener noreferrer" target="_blank" class="text-link hover:underline">CNCF Kubestronaut ↗</a>
+            : <span class="text-strong">CNCF Kubestronaut</span>}</dd>
+          <dt>location:</dt><dd class="text-strong">{t.location}</dd>
+        </dl>
+      </div>
+    </section>
+
+    {projects.length > 0 && (
+      <Section id="projects" cmd="kubectl get projects" title={t.projects} more={{ href: localePath(locale, "/projects"), label: t.seeAll }}>
+        <ProjectTable projects={projects} locale={locale} />
+      </Section>
+    )}
+
+    {articles.length > 0 && (
+      <Section id="articles" cmd="tail -n 3 articles.log" title={t.articles} more={{ href: localePath(locale, "/articles"), label: t.seeAll }}>
+        <ArticleGrid articles={articles.slice(0, 3)} locale={locale} />
+      </Section>
+    )}
+
+    {openSource.length > 0 && (
+      <Section id="open-source" cmd="git log --author=baptiste --oneline" title={t.openSource} more={{ href: localePath(locale, "/open-source"), label: t.seeAll }}>
+        <OpenSourceList items={openSource.slice(0, 5)} locale={locale} />
+      </Section>
+    )}
+
+    {talks.length > 0 && (
+      <Section id="talks" cmd="cat talks.yaml" title={t.talks} more={{ href: localePath(locale, "/talks"), label: t.seeAll }}>
+        <TalkGrid talks={talks.slice(0, 3)} locale={locale} />
+      </Section>
+    )}
+  </main>
+</BaseLayout>

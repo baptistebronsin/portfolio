@@ -1,0 +1,21 @@
+---
+import { isDraft, type Entry } from "@/content";
+import { localePath, type Locale } from "@/i18n";
+import LangNotice from "./LangNotice.astro";
+
+const { items, locale } = Astro.props as { items: Entry<"openSource">[]; locale: Locale };
+---
+
+<div class="flex flex-col font-mono text-sm">
+  {items.map(({ data, lang }) => (
+    <a href={localePath(locale, `/open-source/${data.permalink}`)} data-search={[data.title, data.description, data.repo, data.ref, ...(data.tags ?? [])].join(" ")} class="flex flex-col gap-0.5 border-b border-dashed py-3.5 last:border-b-0 hover:text-strong md:flex-row md:gap-6 md:py-4">
+      <span class="text-[13px] md:w-16 md:shrink-0 md:text-sm"><span class="text-link">{data.ref}</span><span class="ml-2 text-muted-foreground md:hidden">{data.repo}</span></span>
+      <span class="hidden w-56 shrink-0 text-muted-foreground md:inline">{data.repo}</span>
+      <span class="flex flex-wrap items-center gap-2">
+        <span lang={lang} class="font-sans text-[15px] md:font-mono md:text-sm">{data.title}</span>
+        <LangNotice locale={locale} lang={lang} />
+        {isDraft(data) && <span class="text-destructive">[draft]</span>}
+      </span>
+    </a>
+  ))}
+</div>

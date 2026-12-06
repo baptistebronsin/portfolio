@@ -1,0 +1,131 @@
+---
+title: "Postgres Backup"
+description: "Un conteneur léger qui exporte une base PostgreSQL, la compresse et la chiffre, l’envoie vers n’importe quel stockage compatible S3 et ne garde que les dernières sauvegardes."
+permalink: "postgres-backup"
+contributors:
+  - baptiste_bronsin
+publishedAt: 2025-07-03
+tags:
+  - postgresql
+  - bash
+  - docker
+  - kubernetes
+  - cronjob
+  - s3
+  - s3cmd
+  - age
+  - github actions
+  - uptime kuma
+links:
+  github: https://github.com/baptistebronsin/postgres-backup
+status: active
+type: personal
+license: "AGPL-3.0"
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+# Une solution de sauvegarde pour PostgreSQL
+
+Je travaille sur plusieurs projets qui utilisent PostgreSQL, et il me fallait un moyen simple de sauvegarder leurs bases. Au début, je me connectais à chaque base à la main pour lancer `pg_dump`. C’est vite devenu fastidieux et source d’erreurs, surtout avec plusieurs bases à sauvegarder régulièrement. Il m’arrivait même d’oublier, parce que j’avais mieux à faire de mes dimanches ☀️.
+
+Postgres Backup est la réponse : un petit conteneur qui se lance, sauvegarde une base, puis s’arrête. Planifié par un CronJob Kubernetes, il protège aujourd’hui chaque jour les données de [Plannify](/fr/projects/plannify).
+
+## Le déroulé d’une sauvegarde
+
+Chaque exécution suit les mêmes étapes :
+
+1. **Validation** : les variables obligatoires sont vérifiées avant tout, et le script s’arrête avec un message clair s’il en manque une.
+2. **Export** : <Tech>pg_dump</Tech> exporte la base en SQL, avec des instructions `INSERT`, un `DROP … IF EXISTS` avant chaque objet et sans propriétaire, pour pouvoir restaurer le fichier sur un autre serveur.
+3. **Compression** (facultative) : `gzip`, `xz` ou `zip`.
+4. **Chiffrement** (facultatif) : le fichier est chiffré avec <Tech>age</Tech> à l’aide d’une clé publique. Seul le détenteur de la clé privée peut le lire.
+5. **Envoi** : <Tech>s3cmd</Tech> envoie le fichier vers n’importe quel stockage compatible S3 (Cloudflare R2, AWS S3, Garage, MinIO…).
+6. **Rétention** (facultative) : seules les _N_ dernières sauvegardes sont gardées dans le dossier, les plus anciennes sont supprimées.
+7. **Nettoyage** : la copie locale est supprimée du conteneur.
+8. **Statut** (facultatif) : un appel à une URL, par exemple une sonde push <Tech>Uptime Kuma</Tech>, signale que la sauvegarde a réussi. Si l’appel n’arrive pas, la sonde lève une alerte.
+
+Les sauvegardes portent leur date, par exemple `2026-12-06_03-00-00.sql.gz.age`, et peuvent être rangées dans des dossiers comme `daily` ou `weekly`.
+
+## Configuration
+
+Tout se configure par variables d’environnement.
+
+### Base de données
+
+| Variable      | Obligatoire | Description                               |
+| ------------- | ----------- | ----------------------------------------- |
+| `DB_HOST`     | oui         | Hôte de la base                           |
+| `DB_PORT`     | non         | Port de la base, `5432` par défaut        |
+| `DB_USER`     | oui         | Utilisateur de la base                    |
+| `DB_PASSWORD` | oui         | Mot de passe de la base                   |
+| `DB_NAME`     | oui         | Nom de la base à sauvegarder              |
+
+### Sauvegarde
+
+| Variable                   | Obligatoire | Description                                                                                         |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------------------------- |
+| `BACKUP_DIR`               | non         | Dossier dans le bucket, par exemple `daily` (lettres, chiffres, `_`, `-` et `/` uniquement)        |
+| `BACKUP_MAX_BEFORE_DELETE` | non         | Nombre de sauvegardes à garder dans ce dossier (entier, au moins 1). Aucune limite par défaut       |
+| `BACKUP_COMPRESSION`       | non         | `gzip`, `xz` ou `zip`. Pas de compression par défaut, et toute autre valeur arrête la sauvegarde    |
+| `BACKUP_AGE_RECIPIENT`     | non         | Clé publique age (`age1…`) utilisée pour chiffrer la sauvegarde. Pas de chiffrement par défaut      |
+
+### Stockage S3
+
+| Variable                 | Obligatoire | Description                  |
+| ------------------------ | ----------- | ---------------------------- |
+| `S3_ENDPOINT`            | oui         | Point d’accès du stockage    |
+| `S3_ACCESS_TOKEN`        | oui         | Clé d’accès                  |
+| `S3_SECRET_ACCESS_TOKEN` | oui         | Clé secrète                  |
+| `S3_BUCKET`              | oui         | Nom du bucket                |
+
+### Autres
+
+| Variable          | Obligatoire | Description                                                        |
+| ----------------- | ----------- | ------------------------------------------------------------------ |
+| `STATUS_ENDPOINT` | non         | URL appelée une fois la sauvegarde réussie                         |
+| `TZ`              | non         | Fuseau horaire utilisé pour dater les sauvegardes, ex. `Europe/Paris` |
+
+## L’utiliser sur Kubernetes
+
+L’image est publiée sur le GitHub Container Registry. Un CronJob la lance selon un planning, avec les identifiants rangés dans un Secret :
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: ghcr.io/baptistebronsin/postgres-backup:<version>
+              envFrom:
+                - secretRef:
+                    name: postgres-backup
+              env:
+                - name: BACKUP_DIR
+                  value: daily
+                - name: BACKUP_MAX_BEFORE_DELETE
+                  value: "7"
+                - name: BACKUP_COMPRESSION
+                  value: gzip
+                - name: TZ
+                  value: Europe/Paris
+```
+
+Pour restaurer une sauvegarde chiffrée, on la déchiffre avec la clé privée, puis on la rejoue avec `psql` :
+
+```bash
+age -d -i key.txt 2026-12-06_03-00-00.sql.gz.age | gunzip | psql -h <hôte> -U <utilisateur> -d <base>
+```
+
+## Image et CI
+
+- **Une image légère et figée** : basée sur <Tech>postgres:18.4-alpine</Tech>, avec des versions fixes des outils nécessaires (s3cmd, age 1.3.1).
+- **Sans root** : le conteneur tourne avec un utilisateur dédié et sans privilèges, `backupuser`.
+- **Publication automatique** : une pipeline <Tech>GitHub Actions</Tech> construit et publie l’image à chaque tag de version (`x.y.z`).

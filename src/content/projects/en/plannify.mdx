@@ -1,0 +1,142 @@
+---
+title: "Plannify"
+description: "A free, ad-free web application for truck drivers to log their working days and generate their reports, built mobile-first with a Rust API and hosted on a self-managed Kubernetes cluster."
+permalink: "plannify"
+logo: "/images/projects/en/plannify/logo.png"
+contributors:
+  - baptiste_bronsin
+publishedAt: 2026-12-06
+tags:
+  - rust
+  - axum
+  - react
+  - vite
+  - typescript
+  - tanstack query
+  - shadcn
+  - i18n
+  - kubernetes
+  - k3s
+  - postgresql
+  - valkey
+  - garage
+  - github actions
+  - trivy
+  - dependency-track
+  - sbom
+  - grafana
+  - prometheus
+  - loki
+  - tempo
+  - uptime kuma
+links:
+  website: https://driver.plannify.be
+  github: https://github.com/plannify-truck-driver
+status: active
+type: personal
+license: "AGPL-3.0"
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+# An application built for truck drivers
+
+Plannify is a web application designed for truck drivers: they log their working days and generate their reports in a few taps, from their phone. It is free, ad-free, and shaped by the feedback of the drivers who use it every day.
+
+## Where it comes from
+
+During my second year of university, my dad, a truck driver, asked me to print blank sheets in a specific format so he could write down his working days. As a developer, I thought an application would do the job better and generate the reports automatically. That is how Plannify was born.
+
+Today, the number of sign-ups keeps growing day after day: the application is free, ad-free, and listens to the needs of truck drivers.
+
+## Features
+
+- **Daily activity logging**: start and end of the day, breaks and overnight stays.
+- **Report generation**: monthly reports built from the logged days, exported as PDF.
+- **Made for the road**: a simple interface, designed for the phone first.
+
+<div className="grid grid-rows-2 grid-cols-2 sm:grid-rows-1 sm:grid-cols-4 gap-4 w-full">
+  <img
+    src="/images/projects/en/plannify/dashboard-1.jpeg"
+    alt="Plannify home screen"
+  />
+  <img
+    src="/images/projects/en/plannify/dashboard-2.jpeg"
+    alt="Plannify working days screen"
+  />
+  <img
+    src="/images/projects/en/plannify/dashboard-3.jpeg"
+    alt="Plannify reports screen"
+  />
+  <img
+    src="/images/projects/en/plannify/dashboard-4.jpeg"
+    alt="Plannify account screen"
+  />
+</div>
+
+## Architecture
+
+| Layer              | Technologies                                             |
+| ------------------ | -------------------------------------------------------- |
+| API                | Rust, Axum                                               |
+| Frontend           | React, Vite, TypeScript, TanStack Query, shadcn/ui, i18n |
+| Data               | PostgreSQL, Valkey, Garage (S3)                          |
+| Platform           | Kubernetes (K3s), external mail server                   |
+| Quality & security | GitHub Actions, SBOM, Trivy, Dependency-Track            |
+| Observability      | Grafana, Prometheus, Loki, Tempo, Uptime Kuma            |
+| Backups            | Cloudflare S3-compatible storage, age encryption         |
+
+### API: Rust and Axum
+
+The API is written in <Tech>Rust</Tech> with the Axum framework. I chose Rust for three reasons:
+
+- **Strong typing**: many mistakes are caught at compile time instead of in production.
+- **Memory management**: memory safety without a garbage collector.
+- **Performance**: a fast, lightweight service that uses few resources on the cluster.
+
+### Quality and supply-chain security
+
+Every change goes through a <Tech>GitHub Actions</Tech> pipeline that runs more than 100 automated tests. The pipeline also generates an <Tech>SBOM</Tech> (Software Bill of Materials) describing every dependency shipped in the application.
+
+From there, vulnerabilities are tracked continuously:
+
+- <Tech>Trivy</Tech> scans for known vulnerabilities (CVEs) every day, not only
+  when the code changes.
+- <Tech>Dependency-Track</Tech> keeps track of the components and their
+  vulnerabilities over time.
+
+![Screenshot of the Dependency-Track tool](/images/projects/en/plannify/dependency-track.png)
+
+### Frontend: mobile first
+
+The frontend is built with <Tech>React</Tech>, <Tech>Vite</Tech> and <Tech>TypeScript</Tech>, with a mobile-first approach: my users are truck drivers, and they only use their smartphones.
+
+- <Tech>TanStack Query</Tech> manages the client-side cache, keeping the
+  application fast even on a weak mobile connection.
+- <Tech>shadcn/ui</Tech> provides the components.
+- <Tech>i18n</Tech> handles internationalization.
+
+### Infrastructure
+
+Plannify runs on a <Tech>Kubernetes</Tech> cluster powered by <Tech>K3s</Tech>, which hosts:
+
+- <Tech>PostgreSQL</Tech> as the main database;
+- <Tech>Valkey</Tech> for in-memory data;
+- <Tech>Garage</Tech>, an S3-compatible object storage;
+- an external mail server for the emails sent to users.
+
+### Observability
+
+A full monitoring stack watches over the application:
+
+- <Tech>Prometheus</Tech> for metrics, <Tech>Loki</Tech> for logs and
+  <Tech>Tempo</Tech> for traces, all visualized in <Tech>Grafana</Tech>;
+- <Tech>Uptime Kuma</Tech> for availability checks.
+
+### Backups
+
+Backups run every day to an S3-compatible storage on <Tech>Cloudflare</Tech>. They are encrypted with <Tech>age</Tech> before leaving the cluster and monitored with <Tech>Uptime Kuma</Tech>, so a missed backup does not go unnoticed.
+
+## What's next
+
+Plannify will stay free and ad-free: I want drivers to have a useful tool without any financial barrier. The next features will keep coming from their feedback.

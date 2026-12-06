@@ -1,0 +1,13 @@
+---
+// A homepage block headed by the shell command that "prints" it.
+const { id, cmd, title, more } = Astro.props as { id: string; cmd: string; title: string; more?: { href: string; label: string } };
+---
+
+<section id={id} class="scroll-mt-28 border-t py-10 md:py-16">
+  <p class="mb-1 font-mono text-[13px] text-muted-foreground md:text-sm">$ {cmd}</p>
+  <div class="mb-5 flex items-baseline justify-between gap-4 md:mb-7">
+    <h2 class="font-mono text-2xl font-bold text-strong md:text-3xl">{title}</h2>
+    {more && <a href={more.href} class="font-mono text-sm text-link hover:underline">{more.label} →</a>}
+  </div>
+  <slot />
+</section>

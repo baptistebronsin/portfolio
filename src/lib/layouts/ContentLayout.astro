@@ -1,0 +1,14 @@
+---
+import "../../assets/css/markdown.css";
+import BaseLayout from "./BaseLayout.astro";
+
+const { title, description, thumbnail, locale } = Astro.props;
+---
+
+<BaseLayout title={title} description={description} thumbnail={thumbnail} locale={locale}>
+  <main class="relative flex-1">
+    <div class="mx-auto max-w-[1120px] px-5 md:px-8">
+      <slot />
+    </div>
+  </main>
+</BaseLayout>

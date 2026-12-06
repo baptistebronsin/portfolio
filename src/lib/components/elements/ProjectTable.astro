@@ -1,0 +1,36 @@
+---
+import { isDraft, type Entry } from "@/content";
+import LangNotice from "./LangNotice.astro";
+import { localePath, ui, type Locale } from "@/i18n";
+import config from "../../../../portfolio.config";
+
+// `kubectl get projects` output: a table on desktop, stacked rows on mobile.
+const { projects, locale } = Astro.props as { projects: Entry<"project">[]; locale: Locale };
+const t = ui[locale];
+// Contributors as searchable text: full name and GitHub username (from their profile URL).
+const people = (keys: string[] = []) =>
+  keys.map((key) => config.authors[key]).filter(Boolean).map((a) => `${a.name} ${a.href.split("/").pop()}`);
+const cols = "md:grid md:grid-cols-[190px_minmax(0,1fr)_120px_80px] md:gap-6";
+---
+
+<div class="overflow-hidden rounded-xl border font-mono text-sm">
+  <div class={`hidden px-6 py-3 text-muted-foreground border-b ${cols}`}>
+    <span>{t.colName}</span><span>{t.colDescription}</span><span>{t.colType}</span><span>{t.colAge}</span>
+  </div>
+  {projects.map(({ data, lang }) => (
+    <a
+      href={localePath(locale, `/projects/${data.permalink}`)}
+      data-search={[data.title, data.permalink, data.description, data.type && t[data.type], data.publishedAt?.getFullYear(), ...(data.tags ?? []), ...people(data.contributors)].join(" ")}
+      class={`flex flex-wrap gap-x-3 gap-y-1 border-b px-4 py-4 last:border-b-0 hover:bg-card md:px-6 md:py-[18px] ${cols}`}
+    >
+      <span class="flex flex-1 flex-wrap items-center gap-2 font-bold text-link">
+        {data.permalink}
+        <LangNotice locale={locale} lang={lang} />
+        {isDraft(data) && <span class="font-normal text-destructive">[draft]</span>}
+      </span>
+      <span lang={lang} class="order-last basis-full font-sans text-[15px] md:order-none">{data.description}</span>
+      <span class="text-muted-foreground md:text-foreground">{data.type && t[data.type]}</span>
+      <span class="text-muted-foreground md:text-foreground">{data.publishedAt?.getFullYear()}</span>
+    </a>
+  ))}
+</div>

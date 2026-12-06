@@ -1,0 +1,21 @@
+namespace: portfolio
+
+front:
+  name: portfolio-front
+  image: ghcr.io/baptistebronsin/portfolio:f7368b2064afc23bab61804bd98d4499254112b4
+  replicaCount: 1
+  port: 8080
+
+  servicePort: 8080
+  containerPort: 8080
+
+  ingress:
+    enabled: true
+    className: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
+    hosts: baptistebronsin.be
+    tls: true
+    tlsSecret: portfolio-tls
+

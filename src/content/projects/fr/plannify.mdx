@@ -1,0 +1,143 @@
+---
+title: "Plannify"
+description: "Une application web gratuite et sans publicité pour que les chauffeurs routiers saisissent leurs journées et génèrent leurs relevés, pensée mobile first avec une API en Rust et hébergée sur un cluster Kubernetes autogéré."
+permalink: "plannify"
+logo: "/images/projects/fr/plannify/logo.png"
+contributors:
+  - baptiste_bronsin
+publishedAt: 2026-12-06
+tags:
+  - rust
+  - axum
+  - react
+  - vite
+  - typescript
+  - tanstack query
+  - shadcn
+  - i18n
+  - kubernetes
+  - k3s
+  - postgresql
+  - valkey
+  - garage
+  - github actions
+  - trivy
+  - dependency-track
+  - sbom
+  - grafana
+  - prometheus
+  - loki
+  - tempo
+  - uptime kuma
+links:
+  website: https://driver.plannify.be
+  github: https://github.com/plannify-truck-driver
+status: active
+type: personal
+license: "AGPL-3.0"
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+# Une application pensée pour les chauffeurs routiers
+
+Plannify est une application web conçue pour les chauffeurs routiers : ils saisissent leurs journées de travail et génèrent leurs relevés en quelques gestes, depuis leur téléphone. Elle est gratuite, sans publicité, et évolue grâce aux retours des chauffeurs qui l’utilisent au quotidien.
+
+## D’où vient le projet
+
+Pendant ma deuxième année de licence, mon papa, chauffeur routier, m’a demandé d’imprimer des feuilles vierges dans un format précis pour noter ses journées. En tant que développeur, je me suis dit qu’une application ferait mieux le travail et générerait les relevés automatiquement. C’est ainsi qu’est né Plannify.
+
+Aujourd’hui, le nombre d’inscriptions grandit de jour en jour : l’application est gratuite, sans publicité et à l’écoute des besoins des chauffeurs routiers.
+
+## Fonctionnalités
+
+- **Saisie des journées** : début et fin de journée, coupures et découchés.
+- **Génération des relevés** : des relevés mensuels construits à partir des journées saisies, exportés en PDF.
+- **Faite pour la route** : une interface simple, pensée d’abord pour le téléphone.
+
+<div className="grid grid-rows-2 grid-cols-2 sm:grid-rows-1 sm:grid-cols-4 gap-4 w-full">
+  <img
+    src="/images/projects/fr/plannify/dashboard-1.jpeg"
+    alt="Écran d’accueil de Plannify"
+  />
+  <img
+    src="/images/projects/fr/plannify/dashboard-2.jpeg"
+    alt="Écran des journées de Plannify"
+  />
+  <img
+    src="/images/projects/fr/plannify/dashboard-3.jpeg"
+    alt="Écran des relevés de Plannify"
+  />
+  <img
+    src="/images/projects/fr/plannify/dashboard-4.jpeg"
+    alt="Écran du compte de Plannify"
+  />
+</div>
+
+## Architecture
+
+| Couche              | Technologies                                             |
+| ------------------- | -------------------------------------------------------- |
+| API                 | Rust, Axum                                               |
+| Frontend            | React, Vite, TypeScript, TanStack Query, shadcn/ui, i18n |
+| Données             | PostgreSQL, Valkey, Garage (S3)                          |
+| Plateforme          | Kubernetes (K3s), serveur mail externe                   |
+| Qualité et sécurité | GitHub Actions, SBOM, Trivy, Dependency-Track            |
+| Observabilité       | Grafana, Prometheus, Loki, Tempo, Uptime Kuma            |
+| Sauvegardes         | Stockage compatible S3 Cloudflare, chiffrement age       |
+
+### API : Rust et Axum
+
+L’API est développée en <Tech>Rust</Tech> avec le framework Axum. J’ai choisi Rust pour trois raisons :
+
+- **Le typage fort** : beaucoup d’erreurs sont détectées à la compilation plutôt qu’en production.
+- **La gestion de la mémoire** : une mémoire sûre, sans garbage collector.
+- **Les performances** : un service rapide et léger, qui consomme peu de ressources sur le cluster.
+
+### Qualité et sécurité de la chaîne logicielle
+
+Chaque modification passe par une pipeline <Tech>GitHub Actions</Tech> qui exécute plus de 100 tests automatisés. La pipeline génère aussi un <Tech>SBOM</Tech> (Software Bill of Materials) qui décrit toutes les dépendances embarquées dans l’application.
+
+À partir de là, les vulnérabilités sont suivies en continu :
+
+- <Tech>Trivy</Tech> recherche les vulnérabilités connues (CVE) chaque jour, et
+  pas seulement quand le code change.
+- <Tech>Dependency-Track</Tech> assure le suivi des composants et de leurs
+  vulnérabilités dans le temps.
+
+![Capture d'écran de l'outil Dependency-Track](/images/projects/fr/plannify/dependency-track.png)
+
+### Frontend : mobile first
+
+Le frontend est développé avec <Tech>React</Tech>, <Tech>Vite</Tech> et <Tech>TypeScript</Tech>, selon une approche mobile first : mes utilisateurs sont des chauffeurs routiers, qui n’utilisent que leur smartphone.
+
+- <Tech>TanStack Query</Tech> gère le cache côté client, pour que l’application
+  reste rapide même avec une connexion mobile faible.
+- <Tech>shadcn/ui</Tech> fournit les composants.
+- <Tech>i18n</Tech> gère l’internationalisation.
+
+### Infrastructure
+
+Plannify tourne sur un cluster <Tech>Kubernetes</Tech> sous <Tech>K3s</Tech>, qui héberge :
+
+- <Tech>PostgreSQL</Tech> comme base de données principale ;
+- <Tech>Valkey</Tech> pour les données en mémoire ;
+- <Tech>Garage</Tech>, un stockage objet compatible S3 ;
+- un serveur mail externe pour les e-mails envoyés aux utilisateurs.
+
+### Observabilité
+
+Une stack de supervision complète veille sur l’application :
+
+- <Tech>Prometheus</Tech> pour les métriques, <Tech>Loki</Tech> pour les logs et
+  <Tech>Tempo</Tech> pour les traces, le tout visualisé dans
+  <Tech>Grafana</Tech> ;
+- <Tech>Uptime Kuma</Tech> pour la surveillance de la disponibilité.
+
+### Sauvegardes
+
+Les sauvegardes sont faites chaque jour vers un stockage compatible S3 chez <Tech>Cloudflare</Tech>. Elles sont chiffrées avec <Tech>age</Tech> avant de quitter le cluster et surveillées avec <Tech>Uptime Kuma</Tech> : une sauvegarde manquée ne passe pas inaperçue.
+
+## Et ensuite
+
+Plannify restera gratuite et sans publicité : je veux que les chauffeurs disposent d’un outil utile, sans barrière financière. Les prochaines fonctionnalités continueront de venir de leurs retours.

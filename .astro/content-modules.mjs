@@ -1,0 +1,8 @@
+
+export default new Map([
+["src/content/projects/en/plannify.mdx", () => import("astro:content-layer-deferred-module?astro%3Acontent-layer-deferred-module=&fileName=src%2Fcontent%2Fprojects%2Fen%2Fplannify.mdx&astroContentModuleFlag=true")],
+["src/content/projects/fr/plannify.mdx", () => import("astro:content-layer-deferred-module?astro%3Acontent-layer-deferred-module=&fileName=src%2Fcontent%2Fprojects%2Ffr%2Fplannify.mdx&astroContentModuleFlag=true")],
+["src/content/projects/en/beep.mdx", () => import("astro:content-layer-deferred-module?astro%3Acontent-layer-deferred-module=&fileName=src%2Fcontent%2Fprojects%2Fen%2Fbeep.mdx&astroContentModuleFlag=true")],
+["src/content/projects/en/postgres-backup.mdx", () => import("astro:content-layer-deferred-module?astro%3Acontent-layer-deferred-module=&fileName=src%2Fcontent%2Fprojects%2Fen%2Fpostgres-backup.mdx&astroContentModuleFlag=true")],
+["src/content/projects/fr/postgres-backup.mdx", () => import("astro:content-layer-deferred-module?astro%3Acontent-layer-deferred-module=&fileName=src%2Fcontent%2Fprojects%2Ffr%2Fpostgres-backup.mdx&astroContentModuleFlag=true")]]);
+		

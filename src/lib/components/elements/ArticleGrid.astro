@@ -1,0 +1,26 @@
+---
+import { isDraft, type Entry } from "@/content";
+import LangNotice from "./LangNotice.astro";
+import { localePath, type Locale } from "@/i18n";
+
+const { articles, locale } = Astro.props as { articles: Entry<"article">[]; locale: Locale };
+const date = (d?: Date) => d?.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
+---
+
+<div class="grid gap-3 md:grid-cols-[repeat(auto-fit,minmax(290px,1fr))] md:gap-4">
+  {articles.map(({ data, lang }) => (
+    <a
+      href={localePath(locale, `/articles/${data.permalink}`)}
+      data-search={[data.title, data.description].join(" ")}
+      class="flex flex-col gap-2 rounded-xl border bg-card p-5 transition-colors hover:border-primary md:p-6"
+    >
+      <span class="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+        {date(data.publishedAt)}
+        <LangNotice locale={locale} lang={lang} />
+        {isDraft(data) && <span class="text-destructive">[draft]</span>}
+      </span>
+      <span lang={lang} class="text-[17px] leading-snug font-semibold text-strong md:text-[19px]">{data.title}</span>
+      <span lang={lang} class="text-sm text-muted-foreground md:text-[15px]">{data.description}</span>
+    </a>
+  ))}
+</div>

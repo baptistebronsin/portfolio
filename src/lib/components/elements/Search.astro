@@ -1,0 +1,34 @@
+---
+// Filters the page's [data-search] items as you type (every word must match;
+// case and accents ignored).
+import { ui, type Locale } from "@/i18n";
+
+const { locale } = Astro.props as { locale: Locale };
+const t = ui[locale];
+---
+
+<div class="mb-6 md:mb-8" data-search-box>
+  <label class="flex items-center gap-2 rounded-md border bg-card px-4 font-mono text-sm focus-within:border-primary">
+    <span class="shrink-0 text-muted-foreground" aria-hidden="true">$ grep -i</span>
+    <input type="search" placeholder={t.searchPlaceholder} aria-label={t.search} autocomplete="off" class="min-h-11 w-full bg-transparent outline-none placeholder:text-muted-foreground" />
+  </label>
+  <p hidden role="status" class="mt-4 font-mono text-sm text-muted-foreground">{t.noResults}</p>
+</div>
+
+<script>
+  const fold = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  for (const box of document.querySelectorAll<HTMLElement>("[data-search-box]")) {
+    const input = box.querySelector("input")!;
+    const empty = box.querySelector("p")!;
+    const items = [...document.querySelectorAll<HTMLElement>("[data-search]")].map((el) => ({ el, text: fold(el.dataset.search!) }));
+    input.addEventListener("input", () => {
+      const words = fold(input.value).split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const { el, text } of items) {
+        el.hidden = !words.every((w) => text.includes(w));
+        if (!el.hidden) shown++;
+      }
+      empty.hidden = shown > 0;
+    });
+  }
+</script>
