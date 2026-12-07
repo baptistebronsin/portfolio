@@ -1,0 +1,207 @@
+---
+title: "🚗 Connecting my car to Home Assistant"
+description: "Tired of the Peugeot app? I connect my e-208 to Home Assistant with PSA Car Controller, Docker and Traefik to track battery and charging in real time."
+permalink: "car-connected-to-home-assistant"
+thumbnail: "/images/articles/fr/car-connected-to-home-assistant/thumbnail.png"
+authors:
+  - baptiste_bronsin
+publishedAt: 2026-12-07
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+## Introduction
+
+After graduating, I bought a car to get to work, which happens to be very poorly served by public transport. I went for a Peugeot e-208, and the manufacturer's mobile app is not exactly well optimised... Every time I open it, I have to enter my login details again and wait several minutes before I can actually use it.
+
+Being a bit of a geek, I wondered whether I could talk to Peugeot's API directly instead of using their awful app. While searching, I came across an Open Source application that Home Assistant can query to interact with my car: [PSA Car Controller](https://github.com/flobz/psa_car_controller).
+
+## Home Assistant
+
+[Home Assistant](https://www.home-assistant.io) is an Open Source home automation project written in Python. The idea: bring every connected device in the house (lights, plugs, sensors, thermostats…) into a single interface, whatever the brand, thanks to several thousand integrations maintained by the community.
+
+![Home Assistant project logo](/images/articles/fr/car-connected-to-home-assistant/home-assistant.png)
+
+Its big strength is that it runs <u>locally</u>: no need to go through a manufacturer's cloud, your data stays at home. You can then build dashboards and automations ("if the battery drops below 20%, send me a notification") and control everything from the official mobile app.
+
+It runs on pretty much anything: a Raspberry Pi, a VM or a simple [Docker container](https://www.home-assistant.io/installation/linux#docker-compose). In my case, it runs in Docker on a free [Oracle Cloud](https://www.oracle.com/cloud/free/) VM ("Always Free" tier).
+
+## PSA Car Controller
+
+[PSA Car Controller](https://github.com/flobz/psa_car_controller) is an Open Source project developed by [flobz](https://github.com/flobz) that talks directly to the connected-car API of the PSA group (now Stellantis). It therefore works with Peugeot vehicles, but also Citroën, DS and Opel.
+
+In practice, it offers:
+
+- a web dashboard showing the car's state: battery level, range, charging status, GPS position, trip and consumption history;
+- remote commands: start or stop charging, set a charge limit, start preconditioning (heating / air conditioning);
+- an HTTP API that Home Assistant can query to turn all this information into sensors and use them in automations.
+
+In short, everything the official app does… without having to log in again every time 😄
+
+## How to deploy it all?
+
+Everything fits in a single `docker-compose.yml` file with three services:
+
+- `traefik`: a [Traefik](https://doc.traefik.io/traefik/) reverse proxy. It is the only service exposed to the Internet (ports `80` and `443`): it forwards requests to Home Assistant and automatically generates a TLS certificate with [Let's Encrypt](https://letsencrypt.org/). Since my domain is managed by [Cloudflare](https://www.cloudflare.com/) with its proxy enabled, Let's Encrypt cannot reach the VM directly: Traefik therefore proves it owns the domain with a DNS challenge, creating a temporary record itself through the Cloudflare API.
+- `homeassistant`: the official Home Assistant image, reachable only through Traefik.
+- `psa-car-controller`: the PSA Car Controller application. Its web interface (port `5000`) is only published on the server's `127.0.0.1`, and its configuration (credentials, tokens) is kept in the `./psa-config` folder.
+
+The three containers share the `web` Docker network. Thanks to Docker Compose's internal DNS, each service can be reached by its name: Home Assistant queries PSA Car Controller at `http://psa-car-controller:5000`, without going through the host machine.
+
+```yaml
+services:
+  traefik:
+    container_name: traefik
+    image: "traefik:v3"
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.resolvers=1.1.1.1:53,1.0.0.1:53
+      - --certificatesresolvers.letsencrypt.acme.email=<YOUR-EMAIL>
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+    environment:
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./letsencrypt:/letsencrypt
+    networks:
+      - web
+    restart: unless-stopped
+
+  homeassistant:
+    container_name: homeassistant
+    image: "ghcr.io/home-assistant/home-assistant:stable"
+    volumes:
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      TZ: Europe/Paris
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.homeassistant.rule=Host(`<YOUR-DOMAIN>`)
+      - traefik.http.routers.homeassistant.entrypoints=websecure
+      - traefik.http.routers.homeassistant.tls.certresolver=letsencrypt
+      - traefik.http.services.homeassistant.loadbalancer.server.port=8123
+    networks:
+      - web
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  psa-car-controller:
+    container_name: psa-car-controller
+    image: "flobz/psa_car_controller:v3.7.9"
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./psa-config:/config
+    environment:
+      - PORT=5000
+      - MY_LANGUAGE=en
+    networks:
+      - web
+    restart: unless-stopped
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+The subnet of the `web` network is fixed so that Traefik can be declared as a trusted proxy in Home Assistant (step 5).
+
+Once the file is ready:
+
+1. Create a DNS record (type `A`) pointing your domain to the VM's public IP.
+2. On Oracle Cloud, open ports `80` and `443` in the virtual cloud network's (VCN) "Security List", then in the VM's firewall. On Oracle's Ubuntu images, the latter is managed by `iptables` and blocks these ports by default.
+3. In Cloudflare, create an API token ("My Profile" → "API Tokens") from the "Edit zone DNS" template, restricted to your domain. Put it in a `.env` file next to `docker-compose.yml`, which must never be committed: `CF_DNS_API_TOKEN=<YOUR-TOKEN>`.
+4. Start the containers with `docker compose up -d`.
+5. Declare Traefik as a trusted proxy. Until this is done, Home Assistant rejects requests forwarded by Traefik and displays "400: Bad Request". This setting is no longer in `configuration.yaml` but in the interface, so you need to reach it without going through Traefik:
+   - get the container's IP on the VM: `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' homeassistant`;
+   - open an SSH tunnel from your computer: `ssh -L 8123:<CONTAINER-IP>:8123 <USER>@<VM-IP>`;
+   - go to `http://localhost:8123`, then to "Settings" → "System" → "Network", enable reverse proxy support and add `172.30.0.0/24` to the trusted proxies.
+6. Since the PSA Car Controller interface is not exposed to the Internet, open an SSH tunnel from your computer: `ssh -L 5000:localhost:5000 <USER>@<VM-IP>`. Then go to `http://localhost:5000` and log in with your Peugeot account credentials (the ones from the MyPeugeot app).
+7. Get your car's VIN: it is shown in the PSA Car Controller interface, and also appears on the vehicle registration certificate (field E on EU certificates).
+8. Add the block below to Home Assistant's `./config/configuration.yaml` file, replacing `<YOUR-VIN>`.
+9. Restart Home Assistant: `docker compose restart homeassistant`.
+
+The `?from_cache=1` parameter asks PSA Car Controller to return the latest data it has already fetched, instead of querying the Stellantis API on every refresh (every 60 seconds here). This avoids overloading the API and waking the car up for nothing.
+
+```yaml
+rest:
+  - resource: http://psa-car-controller:5000/get_vehicleinfo/<YOUR-VIN>?from_cache=1
+    scan_interval: 60
+    sensor:
+      - name: "Peugeot e-208 Battery"
+        unique_id: peugeot_e208_battery
+        value_template: "{{ value_json.energy[0].level }}"
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+      - name: "Peugeot e-208 Range"
+        unique_id: peugeot_e208_autonomy
+        value_template: "{{ value_json.energy[0].autonomy }}"
+        unit_of_measurement: "km"
+        device_class: distance
+        state_class: measurement
+      - name: "Peugeot e-208 Charging status"
+        unique_id: peugeot_e208_charging_status
+        value_template: "{{ value_json.energy[0].charging.status }}"
+      - name: "Peugeot e-208 Mileage"
+        unique_id: peugeot_e208_mileage
+        value_template: "{{ value_json.timed_odometer.mileage }}"
+        unit_of_measurement: "km"
+        device_class: distance
+        state_class: total_increasing
+      - name: "Peugeot e-208 Outside temperature"
+        unique_id: peugeot_e208_outside_temp
+        value_template: "{{ value_json.environment.air.temp }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+      - name: "Peugeot e-208 SOH"
+        unique_id: peugeot_e208_soh
+        value_template: "{{ value_json.energy[0].battery.health.capacity | default(none) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+    binary_sensor:
+      - name: "Peugeot e-208 Plugged in"
+        unique_id: peugeot_e208_plugged
+        value_template: "{{ value_json.energy[0].charging.plugged }}"
+        device_class: plug
+```
+
+After the restart, the new sensors show up in Home Assistant: range, charging status, mileage, outside temperature, battery state of health (SOH) and plug status. You can then put them on a dashboard:
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/dashboard-homeassistant.png"
+  alt="Screenshot of the Peugeot e-208 sensors on a Home Assistant dashboard"
+  className="w-156 mx-auto"
+/>
+
+### Securing access
+
+Be careful: the PSA Car Controller interface has no authentication. If its port `5000` were open to the Internet, anyone could read your car's data and send it commands.
+
+That is why it is only published on `127.0.0.1` in `docker-compose.yml`. Don't replace it with `"5000:5000"`: Docker would then publish the port on every interface, bypassing the VM's firewall rules along the way. Home Assistant doesn't need it either, since it goes through the internal Docker network.
+
+In the end, only Traefik's ports `80` and `443` are reachable from the Internet, and all traffic to Home Assistant is encrypted.
+
+## Smartphone integration
+
+The Home Assistant mobile app lets you add widgets to show real-time information on your home screen. In my case, I display the car's battery level without having to open any app:
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/homescreen-gauge.png"
+  alt="Home Assistant home screen widget showing a battery gauge at 87%"
+  className="w-48 mx-auto"
+/>

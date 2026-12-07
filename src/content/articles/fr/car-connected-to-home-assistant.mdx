@@ -1,0 +1,207 @@
+---
+title: "🚗 Connecter sa voiture à Home Assistant"
+description: "Marre de l'application Peugeot ? Je connecte ma e-208 à Home Assistant avec PSA Car Controller, Docker et Traefik pour suivre la batterie et la charge en temps réel."
+permalink: "car-connected-to-home-assistant"
+thumbnail: "/images/articles/fr/car-connected-to-home-assistant/thumbnail.png"
+authors:
+  - baptiste_bronsin
+publishedAt: 2026-12-07
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+## Introduction
+
+Suite à l'obtention de mon diplôme, j'ai acquis un véhicule pour me rendre sur mon lieu de travail, qui est par ailleurs très mal desservi en transports en commun. Mon choix s'est tourné vers une Peugeot e-208 et l'application mobile du constructeur n'est pas vraiment optimisée... Depuis celle-ci, je dois constamment saisir mes informations de connexion et attendre plusieurs minutes avant de pouvoir vraiment utiliser l'application.
+
+Étant un peu geekos, je me suis demandé s'il était possible de communiquer directement avec l'API de Peugeot au lieu d'utiliser leur horrible application. Et pendant ma recherche je suis tombé sur une application Open Source que Home Assistant peut interroger pour interagir avec ma voiture : [PSA Car Controller](https://github.com/flobz/psa_car_controller).
+
+## Home Assistant
+
+[Home Assistant](https://www.home-assistant.io) est un projet Open Source de domotique écrit en Python. Son principe : centraliser dans une seule interface tous les objets connectés de la maison (lumières, prises, capteurs, thermostats…), quelle que soit leur marque, grâce à plusieurs milliers d'intégrations maintenues par la communauté.
+
+![Logo du projet Home Assistant](/images/articles/fr/car-connected-to-home-assistant/home-assistant.png)
+
+Son gros point fort, c'est qu'il tourne <u>en local</u> : pas besoin de passer par le cloud d'un fabricant, les données restent chez soi. On peut ensuite créer des tableaux de bord, des automatisations (« si la batterie passe sous 20 %, envoie-moi une notification ») et le piloter depuis l'application mobile officielle.
+
+Il s'installe sur à peu près n'importe quoi : un Raspberry Pi, une VM ou un simple [conteneur Docker](https://www.home-assistant.io/installation/linux#docker-compose). Dans mon cas, il tourne dans Docker sur une VM gratuite d'[Oracle Cloud](https://www.oracle.com/fr/cloud/free/) (offre « Always Free »).
+
+## PSA Car Controller
+
+[PSA Car Controller](https://github.com/flobz/psa_car_controller) est un projet Open Source développé par [flobz](https://github.com/flobz) qui permet de communiquer directement avec l'API connectée du groupe PSA (aujourd'hui Stellantis). Il fonctionne donc avec les véhicules Peugeot, mais aussi Citroën, DS et Opel.
+
+Concrètement, il propose :
+
+- un tableau de bord web avec l'état de la voiture : niveau de batterie, autonomie, statut de charge, position GPS, historique des trajets et de la consommation ;
+- des commandes à distance : démarrer ou arrêter la charge, définir un seuil de charge, lancer le préconditionnement (chauffage / climatisation) ;
+- une API HTTP que l'on peut interroger depuis Home Assistant pour transformer toutes ces informations en capteurs et les utiliser dans ses automatisations.
+
+Bref, tout ce que fait l'application officielle… sans devoir se reconnecter à chaque ouverture 😄
+
+## Comment déployer tout ça ?
+
+L'ensemble tient dans un seul fichier `docker-compose.yml` avec trois services :
+
+- `traefik` : un reverse proxy [Traefik](https://doc.traefik.io/traefik/). C'est le seul service exposé sur Internet (ports `80` et `443`) : il redirige les requêtes vers Home Assistant et génère automatiquement un certificat TLS avec [Let's Encrypt](https://letsencrypt.org/fr/). Mon domaine étant géré par [Cloudflare](https://www.cloudflare.com/fr-fr/) avec son proxy activé, Let's Encrypt ne peut pas joindre directement la VM : Traefik prouve donc qu'il possède le domaine via un challenge DNS, en créant lui-même un enregistrement temporaire grâce à l'API Cloudflare.
+- `homeassistant` : l'image officielle de Home Assistant, accessible uniquement via Traefik.
+- `psa-car-controller` : l'application PSA Car Controller. Son interface web (port `5000`) n'est publiée que sur `127.0.0.1` du serveur, et sa configuration (identifiants, jetons) est conservée dans le dossier `./psa-config`.
+
+Les trois conteneurs partagent le réseau Docker `web`. Grâce au DNS interne de Docker Compose, chaque service est joignable par son nom : Home Assistant interroge donc PSA Car Controller à l'adresse `http://psa-car-controller:5000`, sans passer par la machine hôte.
+
+```yaml
+services:
+  traefik:
+    container_name: traefik
+    image: "traefik:v3"
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.provider=cloudflare
+      - --certificatesresolvers.letsencrypt.acme.dnschallenge.resolvers=1.1.1.1:53,1.0.0.1:53
+      - --certificatesresolvers.letsencrypt.acme.email=<VOTRE-EMAIL>
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+    environment:
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./letsencrypt:/letsencrypt
+    networks:
+      - web
+    restart: unless-stopped
+
+  homeassistant:
+    container_name: homeassistant
+    image: "ghcr.io/home-assistant/home-assistant:stable"
+    volumes:
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      TZ: Europe/Paris
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.homeassistant.rule=Host(`<VOTRE-DOMAINE>`)
+      - traefik.http.routers.homeassistant.entrypoints=websecure
+      - traefik.http.routers.homeassistant.tls.certresolver=letsencrypt
+      - traefik.http.services.homeassistant.loadbalancer.server.port=8123
+    networks:
+      - web
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  psa-car-controller:
+    container_name: psa-car-controller
+    image: "flobz/psa_car_controller:v3.7.9"
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./psa-config:/config
+    environment:
+      - PORT=5000
+      - MY_LANGUAGE=fr
+    networks:
+      - web
+    restart: unless-stopped
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+Le sous-réseau du réseau `web` est fixé pour pouvoir déclarer Traefik comme proxy de confiance dans Home Assistant (étape 5).
+
+Une fois le fichier prêt :
+
+1. Créez un enregistrement DNS (type `A`) qui fait pointer votre domaine vers l'IP publique de la VM.
+2. Sur Oracle Cloud, ouvrez les ports `80` et `443` dans la « Security List » du réseau virtuel (VCN), puis dans le firewall de la VM. Sur les images Ubuntu d'Oracle, ce dernier est géré par `iptables` et bloque ces ports par défaut.
+3. Dans Cloudflare, créez un token API (« My Profile » → « API Tokens ») avec le modèle « Edit zone DNS », limité à votre domaine. Placez-le dans un fichier `.env` à côté du `docker-compose.yml`, qui ne doit jamais être commité : `CF_DNS_API_TOKEN=<VOTRE-TOKEN>`.
+4. Lancez les conteneurs avec `docker compose up -d`.
+5. Déclarez Traefik comme proxy de confiance. Tant que ce n'est pas fait, Home Assistant refuse les requêtes relayées par Traefik et affiche « 400: Bad Request ». Ce réglage ne se fait plus dans `configuration.yaml` mais dans l'interface, il faut donc y accéder sans passer par Traefik :
+   - récupérez l'IP du conteneur sur la VM : `docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' homeassistant` ;
+   - ouvrez un tunnel SSH depuis votre ordinateur : `ssh -L 8123:<IP-DU-CONTENEUR>:8123 <UTILISATEUR>@<IP-DE-LA-VM>` ;
+   - rendez-vous sur `http://localhost:8123`, puis dans « Paramètres » → « Système » → « Réseau », activez la prise en charge du reverse proxy et ajoutez `172.30.0.0/24` aux proxys de confiance.
+6. L'interface de PSA Car Controller n'étant pas exposée sur Internet, ouvrez un tunnel SSH depuis votre ordinateur : `ssh -L 5000:localhost:5000 <UTILISATEUR>@<IP-DE-LA-VM>`. Rendez-vous ensuite sur `http://localhost:5000` et connectez-vous avec les identifiants de votre compte Peugeot (ceux de l'application MyPeugeot).
+7. Récupérez le VIN de votre voiture : il est affiché dans l'interface de PSA Car Controller, et figure aussi sur la carte grise (case E).
+8. Ajoutez le bloc ci-dessous au fichier `./config/configuration.yaml` de Home Assistant, en remplaçant `<VOTRE-VIN>`.
+9. Redémarrez Home Assistant : `docker compose restart homeassistant`.
+
+Le paramètre `?from_cache=1` demande à PSA Car Controller de renvoyer les dernières données qu'il a déjà récupérées, au lieu d'interroger l'API de Stellantis à chaque rafraîchissement (toutes les 60 secondes ici). On évite ainsi de surcharger l'API et de réveiller la voiture inutilement.
+
+```yaml
+rest:
+  - resource: http://psa-car-controller:5000/get_vehicleinfo/<VOTRE-VIN>?from_cache=1
+    scan_interval: 60
+    sensor:
+      - name: "Peugeot e-208 Batterie"
+        unique_id: peugeot_e208_battery
+        value_template: "{{ value_json.energy[0].level }}"
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+      - name: "Peugeot e-208 Autonomie"
+        unique_id: peugeot_e208_autonomy
+        value_template: "{{ value_json.energy[0].autonomy }}"
+        unit_of_measurement: "km"
+        device_class: distance
+        state_class: measurement
+      - name: "Peugeot e-208 Statut charge"
+        unique_id: peugeot_e208_charging_status
+        value_template: "{{ value_json.energy[0].charging.status }}"
+      - name: "Peugeot e-208 Kilométrage"
+        unique_id: peugeot_e208_mileage
+        value_template: "{{ value_json.timed_odometer.mileage }}"
+        unit_of_measurement: "km"
+        device_class: distance
+        state_class: total_increasing
+      - name: "Peugeot e-208 Température extérieure"
+        unique_id: peugeot_e208_outside_temp
+        value_template: "{{ value_json.environment.air.temp }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+      - name: "Peugeot e-208 SOH"
+        unique_id: peugeot_e208_soh
+        value_template: "{{ value_json.energy[0].battery.health.capacity | default(none) }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+    binary_sensor:
+      - name: "Peugeot e-208 Branchée"
+        unique_id: peugeot_e208_plugged
+        value_template: "{{ value_json.energy[0].charging.plugged }}"
+        device_class: plug
+```
+
+Après le redémarrage, les nouveaux capteurs apparaissent dans Home Assistant : autonomie, statut de charge, kilométrage, température extérieure, état de santé de la batterie (SOH) et branchement. On peut ensuite les placer sur un tableau de bord :
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/dashboard-homeassistant.png"
+  alt="Capture d'écran des capteurs de la Peugeot e-208 dans un tableau de bord Home Assistant"
+  className="w-156 mx-auto"
+/>
+
+### Sécuriser l'accès
+
+Attention : l'interface de PSA Car Controller n'a pas d'authentification. Si son port `5000` était ouvert sur Internet, n'importe qui pourrait consulter les données de votre voiture et lui envoyer des commandes.
+
+C'est pour cela qu'il n'est publié que sur `127.0.0.1` dans le `docker-compose.yml`. Ne le remplacez pas par `"5000:5000"` : Docker publierait alors le port sur toutes les interfaces, en contournant au passage les règles du firewall de la VM. Home Assistant, lui, n'en a pas besoin puisqu'il passe par le réseau Docker interne.
+
+Au final, seuls les ports `80` et `443` de Traefik sont accessibles depuis Internet, et tout le trafic vers Home Assistant est chiffré.
+
+## Intégration sur smartphone
+
+L'application mobile Home Assistant permet d'ajouter des widgets pour afficher des informations en temps réel sur l'écran d'accueil. Dans mon cas, j'affiche le niveau de batterie de la voiture, sans avoir à ouvrir la moindre application :
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/homescreen-gauge.png"
+  alt="Widget Home Assistant sur l'écran d'accueil affichant une jauge de batterie à 87 %"
+  className="w-48 mx-auto"
+/>
