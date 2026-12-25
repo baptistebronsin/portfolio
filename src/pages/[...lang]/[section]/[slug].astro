@@ -40,6 +40,10 @@ const meta =
   e.collection === "openSource" ? `${d.repo} ${d.ref}` :
   e.collection === "talk" ? [d.event, d.location].filter(Boolean).join(" · ") : undefined;
 const image = d.logo ?? d.thumbnail;
+// Articles only: ~200 words a minute, code blocks and HTML tags left out.
+const readingTime = e.collection === "article"
+  ? Math.max(1, Math.round((e.body ?? "").replace(/```[\s\S]*?```/g, "").replace(/<[^>]+>/g, "").split(/\s+/).filter(Boolean).length / 200))
+  : undefined;
 ---
 
 <ContentLayout
@@ -58,6 +62,7 @@ const image = d.logo ?? d.thumbnail;
     logo={d.logo}
     meta={meta}
     publishedAt={d.publishedAt}
+    readingTime={readingTime}
     people={d.contributors ?? d.authors}
     headings={headings}
     links={links}

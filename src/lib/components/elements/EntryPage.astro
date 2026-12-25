@@ -16,13 +16,14 @@ type Props = {
   logo?: string;
   meta?: string; // e.g. "repo #ref" or "event · city"
   publishedAt?: Date;
+  readingTime?: number; // minutes
   people?: string[];
   headings: MarkdownHeading[];
   links?: { label: string; href: string }[];
   tags?: string[];
 };
 
-const { locale, lang, section, permalink, title, description, logo, meta, publishedAt, people = [], headings, links = [], tags = [] } = Astro.props as Props;
+const { locale, lang, section, permalink, title, description, logo, meta, publishedAt, readingTime, people = [], headings, links = [], tags = [] } = Astro.props as Props;
 const t = ui[locale];
 
 const toc: HeadingNode[] = [];
@@ -43,9 +44,11 @@ for (const { depth, slug, text } of headings) {
     </div>
     <p lang={lang} class="mt-4 max-w-4xl text-lg text-pretty text-soft">{description}</p>
     {meta && <p class="mt-4 font-mono text-[13px] text-link">{meta}</p>}
-    {publishedAt && (
+    {(publishedAt || readingTime) && (
       <p class="mt-4 font-mono text-[13px] text-muted-foreground">
-        {t.publishedAt} <time datetime={publishedAt.toISOString()}>{publishedAt.toLocaleDateString(locale, { dateStyle: "long" })}</time>
+        {publishedAt && <>{t.publishedAt}{" "}<time datetime={publishedAt.toISOString()}>{publishedAt.toLocaleDateString(locale, { dateStyle: "long" })}</time></>}
+        {publishedAt && readingTime && " · "}
+        {readingTime && `${readingTime} ${t.readingTime}`}
       </p>
     )}
     {people.length > 0 && (
