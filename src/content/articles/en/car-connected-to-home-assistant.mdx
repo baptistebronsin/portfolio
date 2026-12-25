@@ -28,7 +28,7 @@ Being a bit of a geek, I wondered whether I could talk to Peugeot's API directly
 
 ![Home Assistant project logo](/images/articles/fr/car-connected-to-home-assistant/home-assistant.png)
 
-Its big strength is that it runs <u>locally</u>: no need to go through a manufacturer's cloud, your data stays at home. You can then build dashboards and automations ("if the battery drops below 20%, send me a notification") and control everything from the official mobile app.
+Its big strength is that it runs <u>locally</u>: no need to go through a manufacturer's cloud, your data stays at home. You can then build dashboards and control everything from the official mobile app.
 
 It runs on pretty much anything: a Raspberry Pi, a VM or a simple [Docker container](https://www.home-assistant.io/installation/linux#docker-compose). In my case, it runs in Docker on a free [Oracle Cloud](https://www.oracle.com/cloud/free/) VM ("Always Free" tier).
 
@@ -48,9 +48,9 @@ In short, everything the official app does… without having to log in again eve
 
 Everything fits in a single `docker-compose.yml` file with three services:
 
-- `traefik`: a [Traefik](https://doc.traefik.io/traefik/) reverse proxy. It is the only service exposed to the Internet (ports `80` and `443`): it forwards requests to Home Assistant and automatically generates a TLS certificate with [Let's Encrypt](https://letsencrypt.org/). Since my domain is managed by [Cloudflare](https://www.cloudflare.com/) with its proxy enabled, Let's Encrypt cannot reach the VM directly: Traefik therefore proves it owns the domain with a DNS challenge, creating a temporary record itself through the Cloudflare API.
-- `homeassistant`: the official Home Assistant image, reachable only through Traefik.
-- `psa-car-controller`: the PSA Car Controller application. Its web interface (port `5000`) is only published on the server's `127.0.0.1`, and its configuration (credentials, tokens) is kept in the `./psa-config` folder.
+- `traefik`: a [Traefik](https://doc.traefik.io/traefik/) reverse proxy. It is the only service exposed to the Internet (ports `80` and `443`): it forwards requests to Home Assistant and automatically generates a TLS certificate with [Let's Encrypt](https://letsencrypt.org/). Since my domain is managed by [Cloudflare](https://www.cloudflare.com/) with its proxy enabled, Let's Encrypt cannot reach the VM directly: Traefik therefore proves it owns the domain with a `DNS-01` challenge, creating a temporary record itself through the Cloudflare API.
+- `homeassistant`: the official Home Assistant image, reachable only through Traefik. Its version is pinned so that an update cannot silently break the configuration.
+- `psa-car-controller`: the PSA Car Controller application. Its web interface (port `5000`) is only published on the server's `127.0.0.1`, and its configuration (credentials, tokens) is kept in the `./psa-config` folder. The `TZ` variable gives it the right time zone, which is essential for deferred charging schedules to be honoured, and the `healthcheck` lets Docker detect when the application stops responding.
 
 The three containers share the `web` Docker network. Thanks to Docker Compose's internal DNS, each service can be reached by its name: Home Assistant queries PSA Car Controller at `http://psa-car-controller:5000`, without going through the host machine.
 
@@ -85,7 +85,7 @@ services:
 
   homeassistant:
     container_name: homeassistant
-    image: "ghcr.io/home-assistant/home-assistant:stable"
+    image: "ghcr.io/home-assistant/home-assistant:2026.12.2"
     volumes:
       - ./config:/config
       - /etc/localtime:/etc/localtime:ro
@@ -104,7 +104,7 @@ services:
 
   psa-car-controller:
     container_name: psa-car-controller
-    image: "flobz/psa_car_controller:v3.7.9"
+    image: "flobz/psa_car_controller:v3.7.10"
     ports:
       - "127.0.0.1:5000:5000"
     volumes:
@@ -112,9 +112,16 @@ services:
     environment:
       - PORT=5000
       - MY_LANGUAGE=en
+      - TZ=Europe/Paris
     networks:
       - web
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:5000 || exit 1"]
+      interval: 60s
+      retries: 3
+      start_period: 90s
+      timeout: 15s
 
 networks:
   web:
@@ -179,20 +186,21 @@ rest:
         value_template: "{{ value_json.energy[0].battery.health.capacity | default(none) }}"
         unit_of_measurement: "%"
         state_class: measurement
+      - name: "Peugeot e-208 Deferred charge start"
+        unique_id: peugeot_e208_delayed_charge
+        value_template: "{{ as_timedelta(value_json.energy[0].charging.next_delayed_time) }}"
     binary_sensor:
       - name: "Peugeot e-208 Plugged in"
         unique_id: peugeot_e208_plugged
         value_template: "{{ value_json.energy[0].charging.plugged }}"
         device_class: plug
+      - name: "Peugeot e-208 AC active"
+        unique_id: peugeot_e208_climate_active
+        value_template: "{{ value_json.preconditionning.air_conditioning.status == 'Enabled' }}"
+        device_class: running
 ```
 
-After the restart, the new sensors show up in Home Assistant: range, charging status, mileage, outside temperature, battery state of health (SOH) and plug status. You can then put them on a dashboard:
-
-<img
-  src="/images/articles/fr/car-connected-to-home-assistant/dashboard-homeassistant.png"
-  alt="Screenshot of the Peugeot e-208 sensors on a Home Assistant dashboard"
-  className="w-156 mx-auto"
-/>
+After the restart, the new sensors are available in Home Assistant: range, charging status, mileage, outside temperature, battery state of health (SOH), deferred charge start time, plug status and air conditioning status.
 
 ### Securing access
 
@@ -201,6 +209,200 @@ Be careful: the PSA Car Controller interface has no authentication. If its port 
 That is why it is only published on `127.0.0.1` in `docker-compose.yml`. Don't replace it with `"5000:5000"`: Docker would then publish the port on every interface, bypassing the VM's firewall rules along the way. Home Assistant doesn't need it either, since it goes through the internal Docker network.
 
 In the end, only Traefik's ports `80` and `443` are reachable from the Internet, and all traffic to Home Assistant is encrypted.
+
+## Controlling the car: air conditioning and deferred charging
+
+Reading data is nice. Acting on the car is even better! PSA Car Controller also exposes routes to send commands, which Home Assistant can call with the [RESTful Command](https://www.home-assistant.io/integrations/rest_command/) integration.
+
+Add these blocks to `./config/configuration.yaml`, replacing `<YOUR-VIN>`:
+
+```yaml
+rest_command:
+  e208_ac:
+    url: "http://psa-car-controller:5000/preconditioning/<YOUR-VIN>/{{ activate }}"
+    timeout: 30
+  e208_charge_time:
+    url: "http://psa-car-controller:5000/charge_hour?vin=<YOUR-VIN>&hour={{ hour }}&minute={{ minute }}"
+    timeout: 30
+
+input_datetime:
+  e208_charge_start:
+    name: "e-208 Charge start"
+    has_date: false
+    has_time: true
+
+template:
+  - switch:
+      - name: "Peugeot e-208 Air conditioning"
+        unique_id: peugeot_e208_climate
+        icon: mdi:air-conditioner
+        state: "{{ is_state('binary_sensor.peugeot_e_208_ac_active', 'on') }}"
+        turn_on:
+          - action: rest_command.e208_ac
+            data:
+              activate: 1
+        turn_off:
+          - action: rest_command.e208_ac
+            data:
+              activate: 0
+```
+
+### Air conditioning
+
+The [template switch](https://www.home-assistant.io/integrations/template/) creates a "Peugeot e-208 Air conditioning" switch: turning it on calls the `e208_ac` command with `1`, turning it off with `0`. Its state follows the "Peugeot e-208 AC active" binary sensor, read from the API (the `preconditionning` key with a double "n" is not a typo, that really is its name in the Stellantis API).
+
+<img
+  src="/images/articles/en/car-connected-to-home-assistant/airconditioning-screenshot.png"
+  alt="Screenshot of the Home Assistant switch controlling the air conditioning"
+  className="w-156 mx-auto"
+/>
+
+Since the data is read from the cache every 60 seconds, the switch can take up to a minute to reflect the actual state of the air conditioning.
+
+### Deferred charging
+
+The `input_datetime` adds a time picker to Home Assistant. For the car to receive the chosen time, you need an automation that calls the `e208_charge_time` command on every change. Add it to `./config/automations.yaml`:
+
+```yaml
+- id: e208_charge_start
+  alias: "e-208: send charge start time"
+  triggers:
+    - trigger: state
+      entity_id: input_datetime.e208_charge_start
+      not_from: ["unknown", "unavailable"]
+  actions:
+    - action: rest_command.e208_charge_time
+      data:
+        hour: "{{ state_attr('input_datetime.e208_charge_start', 'hour') }}"
+        minute: "{{ state_attr('input_datetime.e208_charge_start', 'minute') }}"
+```
+
+The "Peugeot e-208 Deferred charge start" sensor then reads back the time stored by the car, so you can check that the command was taken into account. This is also why the PSA Car Controller container needs the `TZ` variable: without it, the time sent would be shifted.
+
+Restart Home Assistant to load these new blocks: `docker compose restart homeassistant`.
+
+## A dedicated dashboard
+
+![Screenshot of the Peugeot e-208 sensors on a Home Assistant dashboard](/images/articles/en/car-connected-to-home-assistant/dashboard-homeassistant.png)
+
+To bring it all together, I created a dashboard dedicated to the car, organised in three columns:
+
+- Battery: a gauge that goes from red to green depending on the state of charge, the range, the battery's state of health and the history of the last 48 hours;
+- Charging: the plug status, the charging status, the desired charge time (editable directly) and the one actually scheduled in the car;
+- Air conditioning and vehicle: the air conditioning switch, the outside temperature and the mileage.
+
+For the air conditioning, tapping the icon asks for confirmation before sending the command, to avoid turning the heating on by accident from your pocket.
+
+To reproduce it, go to "Settings" → "Dashboards" → "Add dashboard", open it, then ✏️ → ⋮ → "Raw configuration editor", and paste:
+
+```yaml
+views:
+  - title: Peugeot e-208
+    path: car
+    icon: mdi:car-electric
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Battery
+            icon: mdi:battery
+          - type: gauge
+            entity: sensor.peugeot_e_208_battery
+            name: Battery
+            min: 0
+            max: 100
+            needle: true
+            severity:
+              red: 0
+              yellow: 20
+              green: 40
+          - type: tile
+            entity: sensor.peugeot_e_208_range
+            name: Range
+            icon: mdi:map-marker-distance
+          - type: tile
+            entity: sensor.peugeot_e_208_soh
+            name: Battery health
+            icon: mdi:battery-heart-variant
+          - type: history-graph
+            title: Last 48 hours
+            hours_to_show: 48
+            entities:
+              - entity: sensor.peugeot_e_208_battery
+                name: Battery
+      - type: grid
+        cards:
+          - type: heading
+            heading: Charging
+            icon: mdi:ev-station
+          - type: tile
+            entity: binary_sensor.peugeot_e_208_plugged_in
+            name: Plug
+          - type: tile
+            entity: sensor.peugeot_e_208_charging_status
+            name: Status
+            icon: mdi:battery-charging
+          - type: entities
+            entities:
+              - entity: input_datetime.e208_charge_start
+                name: Desired time
+              - entity: sensor.peugeot_e_208_deferred_charge_start
+                name: Scheduled time (car)
+                icon: mdi:car-clock
+      - type: grid
+        cards:
+          - type: heading
+            heading: Air conditioning
+            icon: mdi:air-conditioner
+          - type: tile
+            entity: switch.peugeot_e_208_air_conditioning
+            name: Air conditioning
+            icon_tap_action:
+              action: toggle
+              confirmation:
+                text: Send the air conditioning command to the car?
+          - type: tile
+            entity: sensor.peugeot_e_208_outside_temperature
+            name: Outside
+          - type: heading
+            heading: Vehicle
+            icon: mdi:car-info
+          - type: tile
+            entity: sensor.peugeot_e_208_mileage
+            name: Mileage
+            icon: mdi:counter
+```
+
+Entity IDs (`sensor.peugeot_e_208_battery`…) are generated by Home Assistant from the sensor names. If you renamed them, adjust them accordingly.
+
+## Syncing the battery with ABRP
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/abrp.png"
+  alt="A Better Routeplanner app logo"
+  className="w-48 mx-auto"
+/>
+
+[A Better Routeplanner](https://abetterrouteplanner.com/) (ABRP) is a route planner for electric cars: it works out the charging stops you need based on the car model, the weather or the elevation. By default, you have to enter the starting battery level by hand.
+
+PSA Car Controller can send it the car's data in real time (battery level, remaining range, outside temperature, consumption). ABRP then always starts from the actual state of charge and adjusts the route accordingly. The [official procedure](https://github.com/flobz/psa_car_controller/blob/master/docs/abrp.md) takes just a few steps:
+
+1. On [abetterrouteplanner.com](https://abetterrouteplanner.com/), open your car's settings, click "Generic Link" and copy the token shown.
+2. Open the SSH tunnel to PSA Car Controller (`ssh -L 5000:localhost:5000 <USER>@<VM-IP>`), then go to the following URL, replacing the token and the VIN:
+   ```
+   http://localhost:5000/abrp?token=<YOUR-ABRP-TOKEN>&vin=<YOUR-VIN>
+   ```
+3. On `http://localhost:5000`, open the "Control" tab and enable ABRP for your car.
+4. Check the `./psa-config/cars.json` file: if the `abrp_name` field is `null`, PSA Car Controller doesn't know which model to report to ABRP. Find your model's name in [ABRP's model list](https://api.iternio.com/1/tlm/get_carmodels_list?api_key=32b2162f-9599-4647-8139-66e9f9528370), then:
+   ```bash
+   docker compose stop psa-car-controller
+   # replace null with the model name in ./psa-config/cars.json
+   docker compose start psa-car-controller
+   ```
+
+The data then flows into ABRP automatically, with nothing to enter before you set off.
 
 ## Smartphone integration
 
