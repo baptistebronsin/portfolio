@@ -50,7 +50,7 @@ L'ensemble tient dans un seul fichier `docker-compose.yml` avec trois services :
 
 - `traefik` : un reverse proxy [Traefik](https://doc.traefik.io/traefik/). C'est le seul service exposé sur Internet (ports `80` et `443`) : il redirige les requêtes vers Home Assistant et génère automatiquement un certificat TLS avec [Let's Encrypt](https://letsencrypt.org/fr/). Mon domaine étant géré par [Cloudflare](https://www.cloudflare.com/fr-fr/) avec son proxy activé, Let's Encrypt ne peut pas joindre directement la VM : Traefik prouve donc qu'il possède le domaine via un challenge `DNS-01`, en créant lui-même un enregistrement temporaire grâce à l'API Cloudflare.
 - `homeassistant` : l'image officielle de Home Assistant, accessible uniquement via Traefik. Sa version est figée pour éviter qu'une mise à jour ne casse la configuration sans prévenir.
-- `psa-car-controller` : l'application PSA Car Controller. Son interface web (port `5000`) n'est publiée que sur `127.0.0.1` du serveur, et sa configuration (identifiants, jetons) est conservée dans le dossier `./psa-config`. La variable `TZ` lui donne le bon fuseau horaire, indispensable pour que les horaires de recharge différée soient respectés, et le `healthcheck` permet à Docker de détecter quand l'application ne répond plus.
+- `psa-car-controller` : l'application PSA Car Controller. Son interface web (port `5000`) n'est publiée que sur `127.0.0.1` du serveur, et sa configuration (identifiants, jetons) est conservée dans le dossier `./psa-config`. La variable `TZ` lui donne le bon fuseau horaire, indispensable pour que les horaires de recharge différée soient respectés, et le `healthcheck` permet à Docker de détecter quand l'application ne répond plus. Enfin, `PSACC_OPTIONS` reprend les options par défaut de l'image (`-c -r --web-conf`) et y ajoute `-R 5`, qui rafraîchit l'état de la voiture toutes les 5 minutes : sans cette option, PSA Car Controller ne réinterroge jamais l'API de lui-même. Ces requêtes passent par le cloud de Stellantis et ne réveillent pas la voiture.
 
 Les trois conteneurs partagent le réseau Docker `web`. Grâce au DNS interne de Docker Compose, chaque service est joignable par son nom : Home Assistant interroge donc PSA Car Controller à l'adresse `http://psa-car-controller:5000`, sans passer par la machine hôte.
 
@@ -113,6 +113,7 @@ services:
       - PORT=5000
       - MY_LANGUAGE=fr
       - TZ=Europe/Paris
+      - PSACC_OPTIONS=-c -r --web-conf -R 5
     networks:
       - web
     restart: unless-stopped
@@ -390,11 +391,11 @@ Les identifiants des entités (`sensor.peugeot_e_208_batterie`…) sont génér�
 PSA Car Controller sait lui envoyer en temps réel les données de la voiture (niveau de batterie, autonomie restante, température extérieure, consommation). ABRP part alors toujours du vrai niveau de charge et ajuste l'itinéraire en conséquence. La [procédure officielle](https://github.com/flobz/psa_car_controller/blob/master/docs/abrp.md) tient en quelques étapes :
 
 1. Sur [abetterrouteplanner.com](https://abetterrouteplanner.com/), ouvrez les paramètres de votre voiture, cliquez sur « Generic Link » puis copiez le token affiché.
-2. Ouvrez le tunnel SSH vers PSA Car Controller (`ssh -L 5000:localhost:5000 <UTILISATEUR>@<IP-DE-LA-VM>`), puis rendez-vous sur l'URL suivante, en remplaçant le token et le VIN :
+2. Sur la VM, enregistrez le token et activez l'envoi pour votre voiture, en remplaçant le token et le VIN. Le paramètre `enable=1` est indispensable : sans lui, le token est enregistré mais aucune donnée n'est envoyée.
+   ```bash
+   curl "http://localhost:5000/abrp?token=<VOTRE-TOKEN-ABRP>&vin=<VOTRE-VIN>&enable=1"
    ```
-   http://localhost:5000/abrp?token=<VOTRE-TOKEN-ABRP>&vin=<VOTRE-VIN>
-   ```
-3. Sur `http://localhost:5000`, ouvrez l'onglet « Control » et activez ABRP pour votre voiture.
+3. Vérifiez la réponse : votre VIN doit apparaître dans la liste `abrp_enable_vin`. Si elle est vide, l'envoi n'est pas activé.
 4. Vérifiez le fichier `./psa-config/cars.json` : si le champ `abrp_name` vaut `null`, PSA Car Controller ne sait pas quel modèle annoncer à ABRP. Récupérez le nom de votre modèle dans la [liste des modèles d'ABRP](https://api.iternio.com/1/tlm/get_carmodels_list?api_key=32b2162f-9599-4647-8139-66e9f9528370), puis :
    ```bash
    docker compose stop psa-car-controller
@@ -402,7 +403,19 @@ PSA Car Controller sait lui envoyer en temps réel les données de la voiture (n
    docker compose start psa-car-controller
    ```
 
-Les données remontent ensuite automatiquement dans ABRP, sans rien avoir à saisir avant de partir.
+Les données sont envoyées à ABRP à chaque fois que PSA Car Controller interroge l'API de Stellantis, soit toutes les 5 minutes grâce à l'option `-R 5` du `docker-compose.yml` (les lectures du cache par Home Assistant, elles, n'envoient rien). Si vous remplacez `PSACC_OPTIONS`, gardez bien `-r` : c'est lui qui déclenche l'envoi vers ABRP. Pour forcer un premier envoi et vérifier que tout fonctionne :
+
+```bash
+curl -s http://localhost:5000/get_vehicleinfo/<VOTRE-VIN> > /dev/null
+```
+
+Les données remontent ensuite dans ABRP, sans rien avoir à saisir avant de partir.
+
+<img
+  src="/images/articles/fr/car-connected-to-home-assistant/abrp-car-informations.png"
+  alt="Capture d'écran de l'application ABRP avec les informations de la voiture"
+  className="w-156 mx-auto"
+/>
 
 ## Intégration sur smartphone
 
