@@ -75,13 +75,14 @@ for (const { depth, slug, text } of headings) {
         {toc.length > 0 && (
           <>
             <p class="font-mono text-xs text-muted-foreground"># {t.onThisPage}</p>
-            <ul class="mt-2 ms-1 border-s ps-4">
+            <ul data-toc class="relative mt-2 ms-1 border-s ps-4">
+              <span data-toc-marker aria-hidden="true" class="absolute -start-px w-0.5 bg-link opacity-0 transition-all duration-200"></span>
               {toc.map((h) => (
                 <li>
-                  <a href={`#${h.slug}`} class="block py-1 text-muted-foreground hover:text-link">{h.text}</a>
+                  <a href={`#${h.slug}`} class="block py-1 text-muted-foreground hover:text-link aria-[current=location]:text-link">{h.text}</a>
                   <ul class="ms-3">
                     {h.children.map((c) => (
-                      <li><a href={`#${c.slug}`} class="block truncate py-1 text-muted-foreground hover:text-link">{c.text}</a></li>
+                      <li><a href={`#${c.slug}`} class="block truncate py-1 text-muted-foreground hover:text-link aria-[current=location]:text-link">{c.text}</a></li>
                     ))}
                   </ul>
                 </li>
@@ -111,3 +112,34 @@ for (const { depth, slug, text } of headings) {
     </aside>
   </div>
 </div>
+
+<script>
+  // Scroll spy: highlight the "on this page" entry of the section being read.
+  const toc = document.querySelector<HTMLElement>("[data-toc]");
+  if (toc) {
+    const marker = toc.querySelector<HTMLElement>("[data-toc-marker]")!;
+    const links = [...toc.querySelectorAll<HTMLAnchorElement>("a[href^='#']")];
+    const headings = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+    let ticking = false;
+
+    const update = () => {
+      ticking = false;
+      // Last heading scrolled past the sticky header (headings use a 100px scroll-margin).
+      let i = headings.findLastIndex((h) => h && h.getBoundingClientRect().top <= 120);
+      // At the very bottom, the last sections may never reach the top: mark the last one.
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) i = links.length - 1;
+      links.forEach((a, j) => (j === i ? a.setAttribute("aria-current", "location") : a.removeAttribute("aria-current")));
+      const active = links[i];
+      marker.style.opacity = active ? "1" : "0";
+      if (active) {
+        const top = active.getBoundingClientRect().top - toc.getBoundingClientRect().top;
+        marker.style.top = `${top}px`;
+        marker.style.height = `${active.offsetHeight}px`;
+      }
+    };
+
+    addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
+    addEventListener("resize", update);
+    update();
+  }
+</script>
