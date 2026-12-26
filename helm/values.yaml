@@ -2,7 +2,7 @@ namespace: portfolio
 
 front:
   name: portfolio-front
-  image: ghcr.io/baptistebronsin/portfolio:cc4656ac5d61b8c40b060ea319acaeab8fd2f6af
+  image: ghcr.io/baptistebronsin/portfolio:e1effe81c75f3e2fd16fc3547144bd0058d9a246
   replicaCount: 1
   port: 8080
 
