@@ -1,0 +1,312 @@
+---
+title: "📬 Héberger son propre serveur mail sur Kubernetes"
+description: "Plutôt que de payer un prestataire, j'héberge mes e-mails avec Docker Mailserver sur mon cluster Kubernetes : déploiement avec Helm, certificat TLS, DNS et pièges à éviter."
+permalink: "mailserver-on-kubernetes"
+thumbnail: "/images/articles/fr/mailserver-on-kubernetes/thumbnail.png"
+authors:
+  - baptiste_bronsin
+publishedAt: 2026-12-26
+isAvailable: true
+isDisplayedOnHomepage: true
+---
+
+## Introduction
+
+Il y a deux ans, plusieurs de mes projets (personnels comme universitaires) avaient tous le même besoin : envoyer des e-mails. Confirmation de compte, réinitialisation de mot de passe, notifications… Impossible d'y couper.
+
+Les solutions ne manquent pas : Gmail, Brevo, Mailgun, Amazon SES… Mais elles ont toutes un point commun : soit elles deviennent payantes dès qu'on dépasse un certain volume, soit elles imposent leurs conditions. Je ne voulais ni payer un abonnement pour des projets étudiants, ni dépendre d'un prestataire qui peut changer ses tarifs ou fermer mon compte du jour au lendemain.
+
+Comme j'avais déjà un cluster Kubernetes sous la main, je me suis posé la question : « et si j'hébergeais mon propre serveur mail ? ». C'est en me documentant que je suis tombé sur [Docker Mailserver](https://github.com/docker-mailserver/docker-mailserver).
+
+<img
+  src="/images/articles/fr/mailserver-on-kubernetes/docker-mailserver-logo.png"
+  alt="Logo de Docker Mailserver"
+  className="w-48 mx-auto"
+/>
+
+## Héberger ses mails, vraiment une bonne idée ?
+
+On entend souvent qu'il ne faut jamais héberger ses propres e-mails. Ce n'est pas totalement faux : faire tourner un serveur mail est simple, mais faire en sorte que ses messages arrivent dans la boîte de réception et pas dans les spams, l'est beaucoup moins.
+
+Gmail, Outlook et les autres jugent un expéditeur sur plusieurs critères :
+
+- la réputation de l'adresse IP du serveur : une IP qui a déjà servi à envoyer du spam, ou qui fait partie d'une plage d'IP « résidentielles », sera mal vue ;
+- la cohérence du DNS : l'IP du serveur doit pointer vers son nom (`PTR`) et ce nom vers son IP (`A`) ;
+- l'authentification des messages, avec SPF, DKIM et DMARC (on y revient plus bas 👇).
+
+On reviendra plus en détail sur la réputation de l'IP, qui reste le point le plus délicat, à la fin de l'article.
+
+<u>Autre piège</u> : beaucoup d'hébergeurs bloquent par défaut le port `25` en
+sortie, celui utilisé pour envoyer des e-mails aux autres serveurs. Il faut
+parfois ouvrir un ticket pour le débloquer, voire changer d'hébergeur.
+
+## Docker Mailserver
+
+[Docker Mailserver](https://docker-mailserver.github.io/docker-mailserver/latest/) (DMS) est un projet Open Source qui regroupe dans une seule image Docker tout ce qu'il faut pour un serveur mail complet :
+
+- [Postfix](https://www.postfix.org/) pour envoyer et recevoir les e-mails (SMTP) ;
+- [Dovecot](https://www.dovecot.org/) pour consulter ses boîtes mail (IMAP) ;
+- [Rspamd](https://rspamd.com/) pour filtrer le spam ;
+- [ClamAV](https://www.clamav.net/) pour l'antivirus ;
+- [Fail2ban](https://github.com/fail2ban/fail2ban) pour bannir les IP qui tentent de deviner les mots de passe.
+
+<u>Son gros avantage</u> : pas de base de données ni d'interface web à
+maintenir. Tout se configure avec des variables d'environnement et quelques
+fichiers texte et les comptes se gèrent avec une seule commande : `setup`. En
+contrepartie, il n'y a pas de webmail : il faut utiliser un client mail
+(Thunderbird, l'application Mail de son téléphone…), ou déployer à côté un
+webmail comme [Roundcube](https://roundcube.net/).
+
+## Pourquoi Kubernetes complique les choses
+
+Sur un simple serveur avec Docker Compose, déployer DMS prend quelques minutes. Sur Kubernetes, c'est un peu plus délicat et la documentation le dit elle-même : Kubernetes n'est pas officiellement supporté, le contenu est maintenu par la communauté. Heureusement, cette communauté maintient aussi un [chart Helm](https://github.com/docker-mailserver/docker-mailserver-helm), qui fait l'essentiel du travail. C'est lui que j'utilise.
+
+La vraie difficulté, c'est de conserver l'adresse IP réelle des clients. DMS en a besoin pour ses vérifications anti-spam (listes noires, SPF…) et pour Fail2ban. Or, par défaut, Kubernetes peut faire passer le trafic par d'autres nœuds du cluster et remplacer l'IP d'origine par une IP interne. Résultat : tous les e-mails semblent venir du même endroit, et Fail2ban finit par bannir tout le monde.
+
+Dans mon cas, le service est de type `LoadBalancer` : sur K3s, le load balancer intégré ([ServiceLB](https://docs.k3s.io/networking/networking-services#service-load-balancer)) publie directement les ports du serveur mail sur l'IP publique du serveur. Le chart y ajoute automatiquement `externalTrafficPolicy: Local`, qui conserve l'IP des clients. D'autres solutions existent (`hostNetwork`, protocole PROXY), mais celle-ci est la plus simple.
+
+Dans tous les cas, le serveur mail doit avoir une IP publique dédiée, avec des enregistrements `A` et `PTR` qui correspondent.
+
+## Prérequis
+
+Pour suivre cet article, il vous faut :
+
+- un cluster Kubernetes, par exemple [K3s](https://docs.k3s.io/) ;
+- [Helm](https://helm.sh/docs/intro/install/) et [cert-manager](https://cert-manager.io/docs/installation/) installés ;
+- un nom de domaine dont vous gérez le DNS, chez [Cloudflare](https://www.cloudflare.com/fr-fr/) dans mes exemples ;
+- les ports SMTP (`25`, `465`, `587`) et IMAP (`993`) ouverts sur votre serveur.
+
+Avant toute commande, vérifiez que votre variable `KUBECONFIG` pointe vers le bon cluster : ce serait dommage de déployer un serveur mail au mauvais endroit !
+
+Dans la suite, remplacez `example.com` par votre domaine et `mail.example.com` par le nom de votre serveur mail.
+
+## Le certificat TLS
+
+Pour chiffrer les échanges avec les clients mail et les autres serveurs, DMS a besoin d'un certificat TLS pour `mail.example.com`. C'est [cert-manager](https://cert-manager.io/) qui va le générer et le renouveler auprès de Let's Encrypt.
+
+Habituellement, Let's Encrypt vérifie qu'on possède bien le domaine avec un challenge `HTTP-01` : il appelle une URL sur le serveur. Sauf qu'ici, `mail.example.com` est un serveur mail, pas un site web : il faut donc passer par un challenge `DNS-01`, où cert-manager prouve qu'il contrôle le domaine en créant lui-même un enregistrement DNS temporaire, grâce à l'API Cloudflare.
+
+On commence par créer le namespace du serveur mail :
+
+```bash
+kubectl create namespace mail
+```
+
+Puis un `Secret` contenant un token API Cloudflare (« My Profile » → « API Tokens », modèle « Edit zone DNS », limité à votre domaine). Le token s'écrit en clair : `stringData` se charge de l'encodage.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cloudflare-api-token-secret
+  namespace: cert-manager
+type: Opaque
+stringData:
+  api-token: "<VOTRE-TOKEN-CLOUDFLARE>"
+```
+
+Le `ClusterIssuer` indique à cert-manager comment obtenir les certificats auprès de Let's Encrypt :
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns
+spec:
+  acme:
+    email: <VOTRE-EMAIL>
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-dns
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-api-token-secret
+              key: api-token
+```
+
+L'adresse `email` sert à Let's Encrypt pour vous prévenir en cas de problème avec vos certificats.
+
+Enfin, le `Certificate` demande un certificat pour `mail.example.com`, qui sera stocké dans le `Secret` `mailserver-tls-secret` :
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mailserver-tls
+  namespace: mail
+spec:
+  secretName: mailserver-tls-secret
+  issuerRef:
+    name: letsencrypt-dns
+    kind: ClusterIssuer
+  commonName: mail.example.com
+  dnsNames:
+    - mail.example.com
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  privateKey:
+    algorithm: RSA
+    size: 2048
+```
+
+On applique le tout :
+
+```bash
+kubectl apply -f cloudflare-token.secret.yaml
+kubectl apply -f cluster-issuer-dns.yaml
+kubectl apply -f certificate.yaml
+```
+
+Au bout de quelques minutes, `kubectl get certificate -n mail` doit afficher le certificat avec `READY` à `True`.
+
+## Déployer Docker Mailserver avec Helm
+
+La configuration du chart passe par un fichier `values.yaml`. Seules quelques valeurs sont à modifier, le reste peut garder les [valeurs par défaut](https://github.com/docker-mailserver/docker-mailserver-helm/blob/master/charts/docker-mailserver/values.yaml) :
+
+```yaml
+certificate: mailserver-tls-secret
+
+service:
+  type: LoadBalancer
+
+deployment:
+  env:
+    OVERRIDE_HOSTNAME: mail.example.com
+    ENABLE_CLAMAV: 1
+    ENABLE_FAIL2BAN: 1
+```
+
+- `certificate` : le nom du `Secret` qui contient le certificat TLS. Le chart le monte dans le conteneur et configure DMS pour l'utiliser.
+- `service.type` : `LoadBalancer` pour exposer le serveur mail sur Internet. Par défaut, le chart crée un service `ClusterIP`, joignable uniquement depuis le cluster.
+- `OVERRIDE_HOSTNAME` : le nom présenté par le serveur aux autres serveurs mail. Il doit correspondre à l'enregistrement `A` et au `PTR`.
+- `ENABLE_CLAMAV` et `ENABLE_FAIL2BAN` : l'antivirus et la protection contre les attaques par force brute, désactivés par défaut dans le chart. Rspamd, lui, est déjà activé. ClamAV est le composant le plus gourmand en mémoire : sur un petit serveur, on peut le laisser désactivé.
+
+On ajoute le dépôt du chart, puis on déploie, en figeant la version du chart pour éviter qu'une mise à jour majeure ne s'installe sans prévenir :
+
+```bash
+helm repo add docker-mailserver https://docker-mailserver.github.io/docker-mailserver-helm
+helm upgrade --install docker-mailserver docker-mailserver/docker-mailserver \
+  --version 8.0.0 \
+  --namespace mail \
+  --values values.yaml
+```
+
+Le chart crée aussi les volumes persistants pour les e-mails, la configuration et les logs : les comptes et les messages survivent donc aux redémarrages du pod.
+
+Vérifiez enfin que le service a bien obtenu l'IP publique du serveur :
+
+```bash
+kubectl get service -n mail docker-mailserver
+```
+
+## Créer les comptes
+
+Tout se gère avec la commande `setup`, directement dans le conteneur. On commence par créer une première adresse, puis un alias `postmaster`, que les autres serveurs utilisent pour signaler des problèmes :
+
+```bash
+kubectl exec -it -n mail deploy/docker-mailserver -- setup email add contact@example.com
+kubectl exec -it -n mail deploy/docker-mailserver -- setup alias add postmaster@example.com contact@example.com
+```
+
+`setup help` liste toutes les autres commandes : changer un mot de passe, supprimer un compte, gérer les alias…
+
+## Configurer le DNS
+
+C'est l'étape qui fait toute la différence entre un e-mail reçu et un e-mail classé en spam.
+
+On commence par générer la clé DKIM, qui servira à signer les e-mails envoyés :
+
+```bash
+kubectl exec -it -n mail deploy/docker-mailserver -- setup config dkim keysize 2048 domain example.com
+```
+
+La commande affiche la clé publique (`v=DKIM1; k=rsa; p=MIIBIjANBg…`), à publier dans le DNS avec les enregistrements suivants, en prenant `203.0.113.10` comme IP publique du serveur :
+
+| Type   | Nom                           | Valeur                                                      |
+| ------ | ----------------------------- | ----------------------------------------------------------- |
+| `A`    | `mail.example.com`            | `203.0.113.10`                                              |
+| `AAAA` | `mail.example.com`            | l'IPv6 du serveur, s'il en a une                            |
+| `MX`   | `example.com`                 | `10 mail.example.com`                                       |
+| `TXT`  | `example.com`                 | `v=spf1 mx ~all`                                            |
+| `TXT`  | `mail._domainkey.example.com` | la clé publique DKIM                                        |
+| `TXT`  | `_dmarc.example.com`          | `v=DMARC1; p=quarantine; rua=mailto:postmaster@example.com` |
+
+Concrètement :
+
+- `MX` indique aux autres serveurs où livrer les e-mails destinés à `@example.com` ;
+- SPF liste les serveurs autorisés à envoyer des e-mails pour le domaine, ici ceux de l'enregistrement `MX`. Le `~all` demande de considérer les autres comme suspects ; une fois que tout fonctionne, on peut passer à `-all`, plus strict, qui demande de les rejeter ;
+- DKIM permet au destinataire de vérifier, grâce à une signature, que l'e-mail n'a pas été modifié en chemin ;
+- DMARC indique quoi faire des e-mails qui échouent aux vérifications SPF et DKIM (ici, les mettre en quarantaine), et où envoyer les rapports. Ces rapports permettent de repérer quelqu'un qui tenterait d'envoyer des e-mails en votre nom.
+
+Si votre DNS est chez Cloudflare, laissez le proxy désactivé (nuage gris) sur `mail.example.com` : il ne fonctionne qu'avec le trafic web.
+
+Il manque un dernier enregistrement, le `PTR` (DNS inverse), qui associe l'IP `203.0.113.10` au nom `mail.example.com`. Il ne se configure pas chez votre registrar mais chez votre hébergeur, propriétaire de l'IP. Mon serveur est un VPS chez [Hostinger](https://www.hostinger.com/fr) : le `PTR` se règle directement depuis le panneau de gestion du VPS, dans la partie consacrée au DNS inverse.
+
+## Tester
+
+Pour vérifier que tout est en ordre, [mail-tester.com](https://www.mail-tester.com/) fournit une adresse temporaire : on lui envoie un e-mail, et il attribue une note sur 10 en détaillant chaque point (SPF, DKIM, DMARC, listes noires, contenu…). [MXToolbox](https://mxtoolbox.com/) permet quant à lui de vérifier les enregistrements DNS un par un.
+
+Pour consulter ses e-mails, il suffit de configurer un client mail avec `mail.example.com` : IMAP sur le port `993` pour la réception, SMTP sur le port `465` ou `587` pour l'envoi, avec l'adresse e-mail complète comme identifiant.
+
+Mon serveur obtient un score de 8,8/10 :
+
+![Score de 8,8/10 obtenu sur mail-tester.com, avec le message « Joli travail. Votre e-mail est presque parfait »](/images/articles/fr/mailserver-on-kubernetes/mail-tester-score.png)
+
+## La réputation de l'IP, le vrai point faible
+
+Un score parfait sur mail-tester ne garantit malheureusement rien. Même avec SPF, DKIM, DMARC et un `PTR` impeccables, un fournisseur de messagerie peut décider de placer vos e-mails dans les spams, voire de les refuser purement et simplement. Tout se joue sur un critère que l'on ne maîtrise qu'en partie : la réputation de l'adresse IP du serveur.
+
+### Pourquoi une IP peut être mal vue
+
+Les grands fournisseurs (Gmail, Microsoft, Yahoo…) attribuent à chaque IP qui leur envoie des e-mails une note de confiance. Plusieurs choses peuvent la faire baisser, parfois sans que vous n'y soyez pour rien :
+
+- l'historique de l'IP : chez un hébergeur cloud, les IP sont recyclées d'un client à l'autre. Si l'ancien propriétaire envoyait du spam, vous héritez de sa mauvaise réputation ;
+- la plage d'IP : certains fournisseurs se méfient de plages entières, celles des hébergeurs cloud ou des connexions résidentielles, d'où partent beaucoup de spams ;
+- le faible volume : un petit serveur personnel qui envoie quelques e-mails par jour n'a pas d'historique, et une IP « inconnue » est souvent traitée avec suspicion ;
+- les signalements : quelques destinataires qui cliquent sur « Signaler comme spam » suffisent à dégrader la note.
+
+### Microsoft, le plus exigeant
+
+Dans mon cas, c'est Microsoft qui s'est montré le plus difficile. Outlook, Hotmail et Live appliquent leurs propres filtres, réputés pour être particulièrement stricts envers les petits serveurs auto-hébergés.
+
+À l'été 2026, plusieurs utilisateurs de [Plannify](/fr/projects/plannify), l'un de mes projets personnels, m'ont signalé qu'ils ne recevaient plus les e-mails de réinitialisation de mot de passe. En enquêtant, j'ai constaté que ces mêmes e-mails arrivaient toujours sans problème sur mon adresse Proton : le serveur fonctionnait donc parfaitement. Les utilisateurs concernés avaient en revanche tous une adresse Microsoft. Aucun message d'erreur, aucun rejet visible de mon côté : Microsoft avait visiblement décidé, sans prévenir, de ne plus livrer les e-mails de mon serveur.
+
+Le problème peut prendre deux formes :
+
+- les e-mails sont acceptés, mais arrivent directement dans le dossier « Courrier indésirable » : c'est le cas le plus sournois, car rien ne vous prévient ;
+- les e-mails sont refusés : le serveur reçoit alors un message d'erreur (`550 5.7.1…`) indiquant que l'IP ou sa plage figure sur une liste de blocage de Microsoft.
+
+Pour un projet qui envoie des confirmations de compte ou des réinitialisations de mot de passe, c'est très gênant : une partie des utilisateurs ne reçoit tout simplement rien, ou doit aller fouiller dans ses spams.
+
+### Surveiller et réagir
+
+Quelques outils permettent de garder un œil sur la réputation de son IP :
+
+- [Smart Network Data Services](https://sendersupport.olc.protection.outlook.com/snds/) (SNDS), le service de Microsoft, qui montre comment Outlook perçoit le trafic venant de votre IP ;
+- [Google Postmaster Tools](https://postmaster.google.com/), l'équivalent chez Gmail ;
+- le [vérificateur de listes noires de MXToolbox](https://mxtoolbox.com/blacklists.aspx), qui interroge d'un coup des dizaines de listes publiques comme celle de [Spamhaus](https://check.spamhaus.org/).
+
+Si votre IP est bloquée par Microsoft, il est possible de demander son retrait : via le [portail de retrait de Microsoft 365](https://sender.office.com/) pour les boîtes professionnelles, et via le [formulaire du support Outlook.com](https://olcsupport.office.com/) pour les boîtes personnelles. La réponse est souvent automatique, et il faut parfois insister.
+
+### Limiter les risques
+
+Il n'existe pas de solution miracle, mais quelques bonnes pratiques aident à construire et garder une bonne réputation :
+
+- avant de déployer, vérifier que l'IP de son serveur ne figure sur aucune liste noire, et en demander une autre à son hébergeur si c'est le cas ;
+- augmenter progressivement le volume d'envoi, plutôt que d'envoyer des centaines d'e-mails dès le premier jour ;
+- n'envoyer des e-mails qu'à des personnes qui les attendent, pour éviter les signalements ;
+- garder une configuration cohérente : le nom présenté par le serveur (`OVERRIDE_HOSTNAME`), l'enregistrement `A` et le `PTR` doivent tous correspondre.
+
+Enfin, si un fournisseur refuse obstinément vos e-mails, DMS peut passer par un [relais SMTP](https://docker-mailserver.github.io/docker-mailserver/latest/config/advanced/mail-forwarding/relay-hosts/) (variables `DEFAULT_RELAY_HOST` ou `RELAY_HOST`) : les e-mails sortants transitent alors par un service tiers à la réputation établie, tandis que la réception et le stockage restent sur votre serveur. C'est une entorse à l'objectif de départ, mais aussi un bon compromis quand la délivrabilité devient critique.
+
+## Bilan
+
+Deux ans plus tard, le serveur mail est toujours déployé sur mon cluster. Mais je l'utilise désormais uniquement pour des tests, là où aucun vrai utilisateur n'attend d'e-mail.
+
+Pour Plannify, l'épisode avec Microsoft m'a fait changer d'avis : un e-mail de réinitialisation de mot de passe qui n'arrive pas, c'est un utilisateur bloqué. Comme l'application n'envoie que quelques e-mails par jour, je suis passé sur l'offre gratuite de [Resend](https://resend.com/), dont la réputation est déjà établie auprès des grands fournisseurs. Ironie de l'histoire : je dépends finalement d'un prestataire, ce que je voulais justement éviter au départ.
+
+Je ne regrette pas pour autant l'expérience. Héberger son propre serveur mail m'a appris énormément sur le fonctionnement des e-mails (SMTP, DNS, SPF, DKIM, DMARC…), et Docker Mailserver reste une excellente solution pour des projets personnels, étudiants ou des environnements de test. Mais dès que la délivrabilité devient critique, la réputation de l'IP pèse trop lourd pour un petit serveur auto-hébergé : il faut alors être prêt à la surveiller de près, ou à confier l'envoi à un service spécialisé.
