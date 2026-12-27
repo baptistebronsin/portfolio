@@ -116,7 +116,7 @@ Le frontend est développé avec <Tech>React</Tech>, <Tech>Vite</Tech> et <Tech>
 - <Tech>shadcn/ui</Tech> fournit les composants.
 - <Tech>i18n</Tech> gère l’internationalisation.
 
-### Infrastructure
+## Infrastructure
 
 Plannify tourne sur un cluster <Tech>Kubernetes</Tech> sous <Tech>K3s</Tech>, qui héberge :
 
@@ -125,7 +125,7 @@ Plannify tourne sur un cluster <Tech>Kubernetes</Tech> sous <Tech>K3s</Tech>, qu
 - <Tech>Garage</Tech>, un stockage objet compatible S3 ;
 - un [serveur mail externe](/fr/articles/mailserver-on-kubernetes) pour les e-mails envoyés aux utilisateurs.
 
-### Observabilité
+## Observabilité
 
 Une stack de supervision complète veille sur l’application :
 
@@ -134,9 +134,26 @@ Une stack de supervision complète veille sur l’application :
   <Tech>Grafana</Tech> ;
 - <Tech>Uptime Kuma</Tech> pour la surveillance de la disponibilité.
 
-### Sauvegardes
+## Sauvegardes
 
-Les sauvegardes sont faites chaque jour vers un stockage compatible S3 chez <Tech>Cloudflare</Tech>. Elles sont chiffrées avec <Tech>age</Tech> avant de quitter le cluster et surveillées avec <Tech>Uptime Kuma</Tech> : une sauvegarde manquée ne passe pas inaperçue.
+Deux types de données sont sauvegardés : la base <Tech>PostgreSQL</Tech> et les fichiers stockés dans <Tech>Garage</Tech>. Les sauvegardes sont lancées par des CronJobs Kubernetes et envoyées vers un bucket S3 <Tech>Cloudflare</Tech> situé en Europe, donc en dehors du cluster : si je perds le cluster, je ne perds pas les données.
+
+| Sauvegarde | Rythme                 | Copies conservées |
+| ---------- | ---------------------- | ----------------- |
+| PostgreSQL | Chaque jour à 23 h 30  | 7                 |
+| PostgreSQL | Chaque dimanche à 23 h | 12                |
+| PostgreSQL | Le 1er du mois à 1 h   | 3                 |
+| Garage     | Chaque lundi à 23 h    | 12                |
+
+La base est exportée avec [Postgres Backup](/fr/projects/postgres-backup), un conteneur que j’ai développé pour ce besoin. Pour les fichiers, j’ai créé [garage-backup](https://github.com/baptistebronsin/garage-backup) sur le même principe : il télécharge le contenu du bucket avec une clé d’accès en lecture seule, puis en fait une archive.
+
+Les deux suivent ensuite les mêmes règles :
+
+- Chiffrement : chaque sauvegarde est compressée avec `xz`, puis chiffrée avec [age](https://github.com/FiloSottile/age) avant de quitter le cluster. Le cluster ne connaît que la clé publique : il peut créer des sauvegardes, mais pas les relire.
+- Rotation : la variable `BACKUP_MAX_BEFORE_DELETE` fixe le nombre de copies à garder. Les plus anciennes sont supprimées après chaque nouvel envoi réussi.
+- Surveillance : chaque tâche a sa propre sonde push <Tech>Uptime Kuma</Tech>, appelée uniquement quand la sauvegarde a réussi. Sans appel dans le délai prévu, je reçois une alerte.
+
+Toute la configuration est publique, dans le [dépôt d’infrastructure de Plannify](https://github.com/plannify-truck-driver/infrastructure/tree/main/yaml-applications/prod/backups).
 
 ## Et ensuite
 

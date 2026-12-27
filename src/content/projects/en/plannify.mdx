@@ -116,7 +116,7 @@ The frontend is built with <Tech>React</Tech>, <Tech>Vite</Tech> and <Tech>TypeS
 - <Tech>shadcn/ui</Tech> provides the components.
 - <Tech>i18n</Tech> handles internationalization.
 
-### Infrastructure
+## Infrastructure
 
 Plannify runs on a <Tech>Kubernetes</Tech> cluster powered by <Tech>K3s</Tech>, which hosts:
 
@@ -125,7 +125,7 @@ Plannify runs on a <Tech>Kubernetes</Tech> cluster powered by <Tech>K3s</Tech>, 
 - <Tech>Garage</Tech>, an S3-compatible object storage;
 - an [external mail server](/articles/mailserver-on-kubernetes) for the emails sent to users.
 
-### Observability
+## Observability
 
 A full monitoring stack watches over the application:
 
@@ -133,9 +133,26 @@ A full monitoring stack watches over the application:
   <Tech>Tempo</Tech> for traces, all visualized in <Tech>Grafana</Tech>;
 - <Tech>Uptime Kuma</Tech> for availability checks.
 
-### Backups
+## Backups
 
-Backups run every day to an S3-compatible storage on <Tech>Cloudflare</Tech>. They are encrypted with <Tech>age</Tech> before leaving the cluster and monitored with <Tech>Uptime Kuma</Tech>, so a missed backup does not go unnoticed.
+Two kinds of data are backed up: the <Tech>PostgreSQL</Tech> database and the files stored in <Tech>Garage</Tech>. Backups are run by Kubernetes CronJobs and sent to a <Tech>Cloudflare</Tech> S3 bucket located in Europe, outside the cluster: if I lose the cluster, I do not lose the data.
+
+| Backup     | Schedule                     | Copies kept |
+| ---------- | ---------------------------- | ----------- |
+| PostgreSQL | Every day at 11\:30 pm       | 7           |
+| PostgreSQL | Every Sunday at 11 pm        | 12          |
+| PostgreSQL | The 1st of the month at 1 am | 3           |
+| Garage     | Every Monday at 11 pm        | 12          |
+
+The database is exported with [Postgres Backup](/projects/postgres-backup), a container I built for this purpose. For the files, I created [garage-backup](https://github.com/baptistebronsin/garage-backup) on the same principle: it downloads the content of the bucket with a read-only access key, then archives it.
+
+Both then follow the same rules:
+
+- Encryption: each backup is compressed with `xz`, then encrypted with [age](https://github.com/FiloSottile/age) before leaving the cluster. The cluster only knows the public key: it can create backups, but not read them back.
+- Rotation: the `BACKUP_MAX_BEFORE_DELETE` variable sets how many copies to keep. The oldest ones are deleted after each new successful upload.
+- Monitoring: each job has its own <Tech>Uptime Kuma</Tech> push monitor, called only when the backup has succeeded. If the call does not arrive in time, I get an alert.
+
+The whole configuration is public, in the [Plannify infrastructure repository](https://github.com/plannify-truck-driver/infrastructure/tree/main/yaml-applications/prod/backups).
 
 ## What's next
 
