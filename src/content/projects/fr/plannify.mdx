@@ -95,6 +95,8 @@ L’API est développée en <Tech>Rust</Tech> avec le framework Axum. J’ai cho
 - **La gestion de la mémoire** : une mémoire sûre, sans garbage collector.
 - **Les performances** : un service rapide et léger, qui consomme peu de ressources sur le cluster.
 
+Le projet suit une architecture hexagonale : le code métier est isolé de la base de données et des autres services externes. Il est ainsi [partagé avec les tâches planifiées](#le-même-code-métier-que-lapi).
+
 ### Qualité et sécurité de la chaîne logicielle
 
 Chaque modification passe par une pipeline <Tech>GitHub Actions</Tech> qui exécute plus de 100 tests automatisés. La pipeline génère aussi un <Tech>SBOM</Tech> (Software Bill of Materials) qui décrit toutes les dépendances embarquées dans l’application.
@@ -125,6 +127,37 @@ Plannify tourne sur un cluster <Tech>Kubernetes</Tech> sous <Tech>K3s</Tech>, qu
 - <Tech>Valkey</Tech> pour les données en mémoire ;
 - <Tech>Garage</Tech>, un stockage objet compatible S3 ;
 - un [serveur mail externe](/fr/articles/mailserver-on-kubernetes) pour les e-mails envoyés aux utilisateurs.
+
+## Tâches planifiées
+
+Une partie du travail se fait sans intervention, ni des chauffeurs ni de ma part. Six CronJobs <Tech>Kubernetes</Tech> tournent à intervalles réguliers :
+
+| Tâche                            | Rythme                | Rôle                                                                            |
+| -------------------------------- | --------------------- | ------------------------------------------------------------------------------- |
+| Vider la corbeille               | Chaque jour à 2 h     | Supprime définitivement les journées placées dans la corbeille depuis 30 jours  |
+| Supprimer les comptes désactivés | Chaque jour à 2 h     | Efface les comptes désactivés depuis 30 jours, avec leurs données et fichiers   |
+| Réconcilier les documents        | Toutes les 4 heures   | Compare les fichiers de Garage avec la base et supprime ceux qui sont orphelins |
+| Générer les documents            | Le 1er du mois à 2 h  | Crée le relevé PDF des mois terminés depuis 3 mois                              |
+| Archiver les journées            | Le 1er du mois à 3 h  | Archive les journées des mois qui ont déjà leur relevé PDF                      |
+| Envoyer les rapports mensuels    | Le 1er du mois à 14 h | Envoie par e-mail le relevé PDF du mois précédent                               |
+
+Une même tâche ne peut pas s’exécuter deux fois en parallèle, et chacune est surveillée par <Tech>Uptime Kuma</Tech>. Leur configuration est publique, dans le [dépôt d’infrastructure de Plannify](https://github.com/plannify-truck-driver/infrastructure/blob/main/yaml-applications/prod/driver-api/cronjob.yaml).
+
+### Le même code métier que l’API
+
+Ces tâches sont écrites en <Tech>Rust</Tech> et partagent le code métier de l’API. C’est l’architecture hexagonale du projet qui le permet : le cœur contient les règles métier et définit des ports, c’est-à-dire des interfaces pour la base de données, le cache, le stockage S3 ou l’envoi d’e-mails. Les adaptateurs, comme ceux de PostgreSQL et de Garage, implémentent ces ports.
+
+L’API et les tâches planifiées ne sont que deux points d’entrée vers ce même cœur. Le relevé PDF envoyé par e-mail chaque mois est donc généré par le même code que celui téléchargé depuis l’application : une règle est écrite une seule fois, et une correction profite aux deux.
+
+### Le cycle de vie d’une journée
+
+Un chauffeur consulte et corrige surtout ses journées récentes. Une fois le relevé PDF d’un mois généré et stocké dans <Tech>Garage</Tech>, garder chaque journée dans <Tech>PostgreSQL</Tech> n’est plus utile. Un mois plus tard, la tâche d’archivage exporte donc ces journées dans un fichier CSV, puis les retire de la base, qui reste ainsi légère. L’export est toujours envoyé avant la suppression : si l’envoi échoue, rien n’est effacé.
+
+Le rapport mensuel est indépendant de ce cycle : il est envoyé uniquement aux chauffeurs qui ont activé cette option et qui ont saisi au moins une journée dans le mois.
+
+### Garder la base et les fichiers cohérents
+
+Chaque document existe à deux endroits : le fichier dans <Tech>Garage</Tech> et sa référence dans <Tech>PostgreSQL</Tech>. Si une opération s’arrête au milieu, l’un peut exister sans l’autre. La réconciliation parcourt les deux listes et supprime les fichiers sans référence, ainsi que les références sans fichier.
 
 ## Observabilité
 
@@ -179,10 +212,10 @@ Deux types de données sont sauvegardés : la base <Tech>PostgreSQL</Tech> et le
 
 | Sauvegarde | Rythme                 | Copies conservées |
 | ---------- | ---------------------- | ----------------- |
-| PostgreSQL | Chaque jour à 23 h 30  | 7                 |
-| PostgreSQL | Chaque dimanche à 23 h | 12                |
-| PostgreSQL | Le 1er du mois à 1 h   | 3                 |
-| Garage     | Chaque lundi à 23 h    | 12                |
+| PostgreSQL | Chaque jour à 23 h 30  | 7                 |
+| PostgreSQL | Chaque dimanche à 23 h | 12                |
+| PostgreSQL | Le 1er du mois à 1 h   | 3                 |
+| Garage     | Chaque lundi à 23 h    | 12                |
 
 La base est exportée avec [Postgres Backup](/fr/projects/postgres-backup), un conteneur que j’ai développé pour ce besoin. Pour les fichiers, j’ai créé [garage-backup](https://github.com/baptistebronsin/garage-backup) sur le même principe : il télécharge le contenu du bucket avec une clé d’accès en lecture seule, puis en fait une archive.
 
