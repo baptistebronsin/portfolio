@@ -113,15 +113,22 @@ h6 {
 
   h2 {
     font-weight: 700;
-    font-size: 1.5em;
-    margin-top: 1.5em;
+    font-size: 1.875em;
+    margin-top: 2em;
+    padding-top: 1em;
+    border-top: 1px solid color-mix(in oklab, var(--foreground) 20%, transparent);
     margin-bottom: 0.5em;
     line-height: 1.3333333;
   }
 
+  >h2:first-child {
+    margin-top: 0;
+    border-top: none;
+  }
+
   h3 {
     font-weight: 600;
-    font-size: 1.25em;
+    font-size: 1.125em;
     margin-top: 1.6em;
     margin-bottom: 0.5em;
     line-height: 1.6;
@@ -229,6 +236,31 @@ h6 {
   img {
     margin-top: 2em;
     margin-bottom: 2em;
+  }
+}
+
+/* `headingMarkers: true` in a project's frontmatter: Markdown markers instead of the rule.
+   The empty alternative text keeps the markers out of screen readers. */
+.prose.heading-markers {
+  h2 {
+    font-size: 1.625em;
+    padding-top: 0;
+    border-top: none;
+  }
+
+  h3 {
+    font-size: 1.0625em;
+  }
+
+  h2::before {
+    content: "## " / "";
+    color: var(--link);
+  }
+
+  h3::before {
+    content: "### " / "";
+    color: var(--muted-foreground);
+    font-weight: 400;
   }
 }
 

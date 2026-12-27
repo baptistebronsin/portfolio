@@ -21,9 +21,10 @@ type Props = {
   headings: MarkdownHeading[];
   links?: { label: string; href: string }[];
   tags?: string[];
+  headingMarkers?: boolean; // Markdown markers before the headings
 };
 
-const { locale, lang, section, permalink, title, description, logo, meta, publishedAt, readingTime, people = [], headings, links = [], tags = [] } = Astro.props as Props;
+const { locale, lang, section, permalink, title, description, logo, meta, publishedAt, readingTime, people = [], headings, links = [], tags = [], headingMarkers = false } = Astro.props as Props;
 const t = ui[locale];
 
 const toc: HeadingNode[] = [];
@@ -71,7 +72,7 @@ for (const { depth, slug, text } of headings) {
 
   <div class="flex w-full justify-between gap-10 pb-16">
     <div class="w-full max-w-4xl min-w-0">
-      <div class="prose" lang={lang}><slot /></div>
+      <div class:list={["prose", { "heading-markers": headingMarkers }]} lang={lang}><slot /></div>
     </div>
     <aside class="hidden w-64 shrink-0 xl:block">
       <div class="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto p-4 text-sm">

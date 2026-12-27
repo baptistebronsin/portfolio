@@ -28,6 +28,7 @@ tags:
   - prometheus
   - loki
   - tempo
+  - opentelemetry
   - uptime kuma
 links:
   website: https://driver.plannify.be
@@ -127,12 +128,50 @@ Plannify tourne sur un cluster <Tech>Kubernetes</Tech> sous <Tech>K3s</Tech>, qu
 
 ## Observabilité
 
-Une stack de supervision complète veille sur l’application :
+Quand un chauffeur rencontre un problème, je veux le savoir avant qu’il ait à me l’écrire. Quatre outils se partagent ce travail : <Tech>Prometheus</Tech>, <Tech>Loki</Tech> et <Tech>Tempo</Tech>, consultés depuis <Tech>Grafana</Tech>, et <Tech>Uptime Kuma</Tech> pour la disponibilité.
 
-- <Tech>Prometheus</Tech> pour les métriques, <Tech>Loki</Tech> pour les logs et
-  <Tech>Tempo</Tech> pour les traces, le tout visualisé dans
-  <Tech>Grafana</Tech> ;
-- <Tech>Uptime Kuma</Tech> pour la surveillance de la disponibilité.
+<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
+  <img
+    src="/images/projects/fr/plannify/grafana-sources.png"
+    alt="Capture d'écran des sources Grafana"
+    className="w-156 mx-auto"
+  />
+  <img
+    src="/images/projects/fr/plannify/uptime-kuma.png"
+    alt="Logo d'Uptime Kuma"
+    className="w-60 mx-auto"
+  />
+</div>
+
+### Prometheus : les métriques
+
+<Tech>Prometheus</Tech> collecte les métriques des applications et du cluster,
+comme le processeur et la mémoire consommés ou les redémarrages de conteneurs.
+Il suit aussi l’utilisation des disques, notamment ceux de PostgreSQL et de
+Garage, pour que je puisse les agrandir avant qu’ils soient pleins. Les tableaux
+de bord <Tech>Grafana</Tech> me montrent l’évolution de ces métriques dans le
+temps : je peux repérer une consommation anormale et ajuster les ressources de
+chaque service.
+
+### Loki : les logs et les alertes
+
+<Tech>Loki</Tech> centralise les logs de tous les conteneurs. Je peux les
+filtrer par service et par période, et retrouver ceux d’un conteneur qui
+n’existe plus. Je suis aussi alerté dès qu’une erreur apparaît dans les logs,
+sans avoir à les surveiller.
+
+### Tempo : les traces
+
+L’API envoie ses traces à <Tech>Tempo</Tech> avec <Tech>OpenTelemetry</Tech>. Une trace décompose une requête en étapes : les appels à PostgreSQL, au cache Valkey ou l’envoi d’un e-mail, avec la durée de chacune.
+
+C’est le complément des logs. Quand une erreur remonte dans Loki, le log me dit ce qui a échoué, et la trace de la requête me montre où et après quelles étapes. Les traces servent aussi sans erreur, par exemple pour trouver la requête SQL qui ralentit une page.
+
+### Uptime Kuma : la disponibilité
+
+<Tech>Uptime Kuma</Tech> a deux rôles :
+
+- Informer les utilisateurs : une [page de statut publique](https://status.plannify.be/status/drivers), accessible depuis l’application, affiche l’état de l’application web, de l’API, de la base de données, du serveur mail, des automatisations et des sauvegardes.
+- M’alerter : en plus de vérifier que les services répondent, il surveille les CronJobs, comme la génération des documents ou l’envoi des relevés mensuels. Chaque tâche appelle sa sonde push uniquement si elle a réussi. Si l’appel n’arrive pas, je reçois une alerte, que la tâche ait échoué ou qu’elle n’ait jamais démarré.
 
 ## Sauvegardes
 
@@ -152,6 +191,8 @@ Les deux suivent ensuite les mêmes règles :
 - Chiffrement : chaque sauvegarde est compressée avec `xz`, puis chiffrée avec [age](https://github.com/FiloSottile/age) avant de quitter le cluster. Le cluster ne connaît que la clé publique : il peut créer des sauvegardes, mais pas les relire.
 - Rotation : la variable `BACKUP_MAX_BEFORE_DELETE` fixe le nombre de copies à garder. Les plus anciennes sont supprimées après chaque nouvel envoi réussi.
 - Surveillance : chaque tâche a sa propre sonde push <Tech>Uptime Kuma</Tech>, appelée uniquement quand la sauvegarde a réussi. Sans appel dans le délai prévu, je reçois une alerte.
+
+![Capture d'écran des statuts de sauvegardes dans Uptime Kuma](/images/projects/fr/plannify/uptime-kuba-backups.png)
 
 Toute la configuration est publique, dans le [dépôt d’infrastructure de Plannify](https://github.com/plannify-truck-driver/infrastructure/tree/main/yaml-applications/prod/backups).
 

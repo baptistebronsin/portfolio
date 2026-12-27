@@ -28,6 +28,7 @@ tags:
   - prometheus
   - loki
   - tempo
+  - opentelemetry
   - uptime kuma
 links:
   website: https://driver.plannify.be
@@ -127,11 +128,48 @@ Plannify runs on a <Tech>Kubernetes</Tech> cluster powered by <Tech>K3s</Tech>, 
 
 ## Observability
 
-A full monitoring stack watches over the application:
+When a driver runs into a problem, I want to know before they have to write to me. Four tools share this work: <Tech>Prometheus</Tech>, <Tech>Loki</Tech> and <Tech>Tempo</Tech>, all viewed in <Tech>Grafana</Tech>, and <Tech>Uptime Kuma</Tech> for availability.
 
-- <Tech>Prometheus</Tech> for metrics, <Tech>Loki</Tech> for logs and
-  <Tech>Tempo</Tech> for traces, all visualized in <Tech>Grafana</Tech>;
-- <Tech>Uptime Kuma</Tech> for availability checks.
+<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
+  <img
+    src="/images/projects/fr/plannify/grafana-sources.png"
+    alt="Screenshots of Grafana sources"
+    className="w-156 mx-auto"
+  />
+  <img
+    src="/images/projects/fr/plannify/uptime-kuma.png"
+    alt="Uptime Kuma logo"
+    className="w-60 mx-auto"
+  />
+</div>
+
+### Prometheus: metrics
+
+<Tech>Prometheus</Tech> collects metrics from the applications and the cluster,
+such as CPU and memory usage or container restarts. It also tracks disk usage,
+notably for PostgreSQL and Garage, so that I can expand the disks before they
+fill up. The <Tech>Grafana</Tech> dashboards show me how these metrics change
+over time: I can spot unusual usage and adjust the resources of each service.
+
+### Loki: logs and alerts
+
+<Tech>Loki</Tech> centralizes the logs of every container. I can filter them by
+service and by period, and find those of a container that no longer exists. I am
+also alerted as soon as an error appears in the logs, without having to watch
+them.
+
+### Tempo: traces
+
+The API sends its traces to <Tech>Tempo</Tech> with <Tech>OpenTelemetry</Tech>. A trace breaks a request down into steps: the calls to PostgreSQL, to the Valkey cache or the sending of an email, with the duration of each one.
+
+It complements the logs. When an error shows up in Loki, the log tells me what failed, and the trace of the request shows me where and after which steps. Traces are also useful without an error, for example to find the SQL query that slows a page down.
+
+### Uptime Kuma: availability
+
+<Tech>Uptime Kuma</Tech> has two roles:
+
+- Informing users: a [public status page](https://status.plannify.be/status/drivers), available from the application, shows the state of the web application, the API, the database, the mail server, the automations and the backups.
+- Alerting me: besides checking that the services respond, it watches the CronJobs, such as document generation or the sending of monthly reports. Each job calls its push monitor only if it has succeeded. If the call does not arrive, I get an alert, whether the job failed or never started.
 
 ## Backups
 
@@ -151,6 +189,8 @@ Both then follow the same rules:
 - Encryption: each backup is compressed with `xz`, then encrypted with [age](https://github.com/FiloSottile/age) before leaving the cluster. The cluster only knows the public key: it can create backups, but not read them back.
 - Rotation: the `BACKUP_MAX_BEFORE_DELETE` variable sets how many copies to keep. The oldest ones are deleted after each new successful upload.
 - Monitoring: each job has its own <Tech>Uptime Kuma</Tech> push monitor, called only when the backup has succeeded. If the call does not arrive in time, I get an alert.
+
+![Screenshot of the backups status in Uptime Kuma](/images/projects/en/plannify/uptime-kuba-backups.png)
 
 The whole configuration is public, in the [Plannify infrastructure repository](https://github.com/plannify-truck-driver/infrastructure/tree/main/yaml-applications/prod/backups).
 

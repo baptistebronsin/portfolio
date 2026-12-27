@@ -25,6 +25,7 @@ const project = defineCollection({
     status: z.enum(["active", "inactive", "archived"]).optional(),
     type: z.enum(["personal", "university"]).optional(),
     license: z.string().optional(),
+    headingMarkers: z.boolean().default(false), // "##" / "###" before the headings instead of a rule above sections
     isAvailable: z.boolean().default(true),
     isDisplayedOnHomepage: z.boolean().default(true),
   }),

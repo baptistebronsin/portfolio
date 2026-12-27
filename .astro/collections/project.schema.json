@@ -77,6 +77,10 @@
         "license": {
           "type": "string"
         },
+        "headingMarkers": {
+          "type": "boolean",
+          "default": false
+        },
         "isAvailable": {
           "type": "boolean",
           "default": true
