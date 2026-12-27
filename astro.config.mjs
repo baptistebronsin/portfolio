@@ -18,6 +18,7 @@ import rehypeMermaid from 'rehype-mermaid';
 import remarkDirective from 'remark-directive';
 import rehypeCodeGroupReact from './src/lib/plugins/code-group/plugin';
 import rehypeExternalLinks from './src/lib/plugins/external-links';
+import rehypeLazyImages from './src/lib/plugins/lazy-images';
 import rehypeReadMoreReact from './src/lib/plugins/read-more/plugin';
 import remarkReadMoreDirective from './src/lib/plugins/read-more/remark-directive';
 
@@ -65,7 +66,8 @@ export default defineConfig({
       }],
       rehypeCodeGroupReact,
       rehypeReadMoreReact,
-      rehypeExternalLinks
+      rehypeExternalLinks,
+      rehypeLazyImages
     ],
   },
 

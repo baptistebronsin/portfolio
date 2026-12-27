@@ -54,6 +54,7 @@ Each entry is an MDX file in `src/content/<collection>/<lang>/`. Its language co
 - **Drafts**: `isAvailable: false`, or a `publishedAt` date in the future, keeps an entry out of the production build. It still shows in `pnpm dev`, marked `[draft]`.
 - **Homepage**: `isDisplayedOnHomepage: false` keeps an entry off the homepage, but not off its list page.
 - **Heading style**: sections are separated by a rule. In a project, `headingMarkers: true` shows Markdown markers (`##`, `###`) before the headings instead. Set it in each language version.
+- **Images**: use WebP in the text, at most 1800 px wide. Lazy loading and dimensions are added at build time. Keep `logo` and `thumbnail` in PNG or JPEG, for social network previews.
 - **Technologies**: write `<Tech>Rust</Tech>` to set a technology name in monospace. No import needed.
 
 The fields of each collection are defined in `src/content.config.ts`. The open source and talks sections, and their links in the navigation, only appear once they have at least one entry.

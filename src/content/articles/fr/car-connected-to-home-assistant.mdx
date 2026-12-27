@@ -15,7 +15,7 @@ isDisplayedOnHomepage: true
 Suite à l'obtention de mon diplôme, j'ai acquis un véhicule pour me rendre sur mon lieu de travail, qui est par ailleurs très mal desservi en transports en commun. Mon choix s'est tourné vers une Peugeot e-208 et l'application mobile du constructeur n'est pas vraiment optimisée... Depuis celle-ci, je dois constamment saisir mes informations de connexion et attendre plusieurs minutes avant de pouvoir vraiment utiliser l'application.
 
 <img
-  src="/images/articles/fr/car-connected-to-home-assistant/peugeot-car.jpeg"
+  src="/images/articles/fr/car-connected-to-home-assistant/peugeot-car.webp"
   alt="Photo d'une voiture Peugeot e-208"
   className="w-156 mx-auto"
 />
@@ -253,7 +253,7 @@ template:
 Le [template switch](https://www.home-assistant.io/integrations/template/) crée un interrupteur « Peugeot e-208 Climatisation » : l'allumer appelle la commande `e208_clim` avec `1`, l'éteindre avec `0`. Son état suit le capteur binaire « Peugeot e-208 Clim active », lu depuis l'API (la clé `preconditionning` avec deux « n » n'est pas une faute de frappe, c'est bien son nom dans l'API de Stellantis).
 
 <img
-  src="/images/articles/fr/car-connected-to-home-assistant/airconditioning-screenshot.png"
+  src="/images/articles/fr/car-connected-to-home-assistant/airconditioning-screenshot.webp"
   alt="Capture d'écran de l'interrupteur HA permettant de gérer la climatisation"
   className="w-156 mx-auto"
 />
@@ -284,7 +284,7 @@ Redémarrez Home Assistant pour charger ces nouveaux blocs : `docker compose res
 
 ## Un tableau de bord dédié
 
-![Capture d'écran des capteurs de la Peugeot e-208 dans un tableau de bord Home Assistant](/images/articles/fr/car-connected-to-home-assistant/dashboard-homeassistant.png)
+![Capture d'écran des capteurs de la Peugeot e-208 dans un tableau de bord Home Assistant](/images/articles/fr/car-connected-to-home-assistant/dashboard-homeassistant.webp)
 
 Pour regrouper tout ça, j'ai créé un tableau de bord dédié à la voiture, organisé en trois colonnes :
 
@@ -381,7 +381,7 @@ Les identifiants des entités (`sensor.peugeot_e_208_batterie`…) sont génér�
 ## Synchroniser la batterie avec ABRP
 
 <img
-  src="/images/articles/fr/car-connected-to-home-assistant/abrp.png"
+  src="/images/articles/fr/car-connected-to-home-assistant/abrp.webp"
   alt="Logo de l'application A Better Routeplanner"
   className="w-48 mx-auto"
 />
@@ -412,7 +412,7 @@ curl -s http://localhost:5000/get_vehicleinfo/<VOTRE-VIN> > /dev/null
 Les données remontent ensuite dans ABRP, sans rien avoir à saisir avant de partir.
 
 <img
-  src="/images/articles/fr/car-connected-to-home-assistant/abrp-car-informations.png"
+  src="/images/articles/fr/car-connected-to-home-assistant/abrp-car-informations.webp"
   alt="Capture d'écran de l'application ABRP avec les informations de la voiture"
   className="w-156 mx-auto"
 />
@@ -422,7 +422,7 @@ Les données remontent ensuite dans ABRP, sans rien avoir à saisir avant de par
 L'application mobile Home Assistant permet d'ajouter des widgets pour afficher des informations en temps réel sur l'écran d'accueil. Dans mon cas, j'affiche le niveau de batterie de la voiture, sans avoir à ouvrir la moindre application :
 
 <img
-  src="/images/articles/fr/car-connected-to-home-assistant/homescreen-gauge.png"
+  src="/images/articles/fr/car-connected-to-home-assistant/homescreen-gauge.webp"
   alt="Widget Home Assistant sur l'écran d'accueil affichant une jauge de batterie à 87 %"
   className="w-48 mx-auto"
 />

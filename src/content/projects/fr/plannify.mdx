@@ -58,19 +58,19 @@ Aujourd’hui, le nombre d’inscriptions grandit de jour en jour : l’applicat
 
 <div className="grid grid-rows-2 grid-cols-2 sm:grid-rows-1 sm:grid-cols-4 gap-4 w-full">
   <img
-    src="/images/projects/fr/plannify/dashboard-1.jpeg"
+    src="/images/projects/fr/plannify/dashboard-1.webp"
     alt="Écran d’accueil de Plannify"
   />
   <img
-    src="/images/projects/fr/plannify/dashboard-2.jpeg"
+    src="/images/projects/fr/plannify/dashboard-2.webp"
     alt="Écran des journées de Plannify"
   />
   <img
-    src="/images/projects/fr/plannify/dashboard-3.jpeg"
+    src="/images/projects/fr/plannify/dashboard-3.webp"
     alt="Écran des relevés de Plannify"
   />
   <img
-    src="/images/projects/fr/plannify/dashboard-4.jpeg"
+    src="/images/projects/fr/plannify/dashboard-4.webp"
     alt="Écran du compte de Plannify"
   />
 </div>
@@ -108,7 +108,7 @@ Chaque modification passe par une pipeline <Tech>GitHub Actions</Tech> qui exéc
 - <Tech>Dependency-Track</Tech> assure le suivi des composants et de leurs
   vulnérabilités dans le temps.
 
-![Capture d'écran de l'outil Dependency-Track](/images/projects/fr/plannify/dependency-track.png)
+![Capture d'écran de l'outil Dependency-Track](/images/projects/fr/plannify/dependency-track.webp)
 
 ### Frontend : mobile first
 
@@ -165,12 +165,12 @@ Quand un chauffeur rencontre un problème, je veux le savoir avant qu’il ait �
 
 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full">
   <img
-    src="/images/projects/fr/plannify/grafana-sources.png"
+    src="/images/projects/fr/plannify/grafana-sources.webp"
     alt="Capture d'écran des sources Grafana"
     className="w-156 mx-auto"
   />
   <img
-    src="/images/projects/fr/plannify/uptime-kuma.png"
+    src="/images/projects/fr/plannify/uptime-kuma.webp"
     alt="Logo d'Uptime Kuma"
     className="w-60 mx-auto"
   />
@@ -225,7 +225,7 @@ Les deux suivent ensuite les mêmes règles :
 - Rotation : la variable `BACKUP_MAX_BEFORE_DELETE` fixe le nombre de copies à garder. Les plus anciennes sont supprimées après chaque nouvel envoi réussi.
 - Surveillance : chaque tâche a sa propre sonde push <Tech>Uptime Kuma</Tech>, appelée uniquement quand la sauvegarde a réussi. Sans appel dans le délai prévu, je reçois une alerte.
 
-![Capture d'écran des statuts de sauvegardes dans Uptime Kuma](/images/projects/fr/plannify/uptime-kuba-backups.png)
+![Capture d'écran des statuts de sauvegardes dans Uptime Kuma](/images/projects/fr/plannify/uptime-kuba-backups.webp)
 
 Toute la configuration est publique, dans le [dépôt d’infrastructure de Plannify](https://github.com/plannify-truck-driver/infrastructure/tree/main/yaml-applications/prod/backups).
 
